@@ -33,7 +33,10 @@
       }
     },
     "error": {
-      "cannot_connect": "Could not read Loewe status from this endpoint."
+      "cannot_connect": "The endpoint opened, but no Loewe status response was received. Check the serial settings, TX/RX/GND wiring, and the TV's Control Interface setting.",
+      "serial_port_not_found": "The serial port was not found. In Home Assistant OS, check Settings > System > Hardware and use the exact device path shown there; prefer /dev/serial/by-id/... when available.",
+      "serial_port_permission_denied": "Home Assistant does not have permission to open this serial port. Check that the device is exposed to Home Assistant OS.",
+      "serial_port_busy": "The serial port is already in use. Stop the integration or add-on that currently owns it, then try again."
     },
     "abort": {
       "single_instance_allowed": "Only one Loewe TV is supported in this initial release."

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import errno
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -30,6 +32,8 @@ from .const import (
 )
 from .protocol import LoeweConnection, ProtocolError
 from .transport import transport_from_config
+
+_LOGGER = logging.getLogger(__name__)
 
 SERIAL_SETTINGS = {
     vol.Required(CONF_BAUDRATE, default=DEFAULT_BAUDRATE): vol.In(
@@ -133,8 +137,14 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             connection = LoeweConnection(transport.open, lambda _notification: None)
             try:
                 await connection.start()
-            except (OSError, TimeoutError, ProtocolError):
-                errors["base"] = "cannot_connect"
+            except (OSError, TimeoutError, ProtocolError) as err:
+                errors["base"] = _connection_error_key(transport_name, err)
+                _LOGGER.warning(
+                    "Could not validate %s endpoint %s: %s",
+                    transport_name,
+                    user_input.get(CONF_DEVICE, user_input.get(CONF_HOST, "")),
+                    err,
+                )
             else:
                 return self.async_create_entry(title=title, data=data)
             finally:
@@ -142,3 +152,18 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id=transport_name, data_schema=schema, errors=errors
         )
+
+
+def _connection_error_key(transport_name: str, err: BaseException) -> str:
+    """Return a useful config-flow error for local serial failures."""
+    if transport_name != TRANSPORT_SERIAL:
+        return "cannot_connect"
+    if isinstance(err, FileNotFoundError):
+        return "serial_port_not_found"
+    if isinstance(err, PermissionError) or (
+        isinstance(err, OSError) and err.errno in {errno.EACCES, errno.EPERM}
+    ):
+        return "serial_port_permission_denied"
+    if isinstance(err, OSError) and err.errno in {errno.EBUSY, errno.EAGAIN}:
+        return "serial_port_busy"
+    return "cannot_connect"

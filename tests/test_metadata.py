@@ -45,6 +45,15 @@ class MetadataTest(unittest.TestCase):
         self.assertEqual(actions, set(translations["services"]))
         self.assertEqual(actions, set(icons["services"]))
 
+    def test_config_error_translations_match_strings(self):
+        strings = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
+        translations = json.loads(
+            (COMPONENT / "translations" / "en.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(
+            strings["config"]["error"], translations["config"]["error"]
+        )
+
     def test_state_writing_dispatcher_handlers_are_callbacks(self):
         """Prevent dispatcher handlers from running in executor threads."""
         for filename in ("entity.py", "event.py"):

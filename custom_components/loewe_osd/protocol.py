@@ -176,6 +176,7 @@ class LoeweConnection:
         self._reply: asyncio.Future[list[str]] | None = None
         self._command: bytes | None = None
         self._connected = asyncio.Event()
+        self._first_attempt: asyncio.Future[None] | None = None
         self._closed = False
 
     @property
@@ -188,9 +189,13 @@ class LoeweConnection:
         if self._closed:
             raise ProtocolError("The connection has been closed")
         if self._runner is None:
+            self._first_attempt = asyncio.get_running_loop().create_future()
             self._runner = asyncio.create_task(self._run(), name="loewe-osd-session")
         async with asyncio.timeout(self._timeout):
-            await self._connected.wait()
+            if self._first_attempt is not None:
+                await asyncio.shield(self._first_attempt)
+            else:
+                await self._connected.wait()
 
     async def execute(self, *commands: str) -> list[list[str]]:
         """Run a command batch without interleaving another caller's commands."""
@@ -221,13 +226,16 @@ class LoeweConnection:
                     await self._exchange(encode("notify 1 status ir"))
                 self._connected.set()
                 self._on_connection(True)
+                if self._first_attempt is not None and not self._first_attempt.done():
+                    self._first_attempt.set_result(None)
                 delay = self._reconnect_min
                 await self._reader_task
                 raise ProtocolError("The Loewe stream disconnected")
             except asyncio.CancelledError:
                 raise
-            except (OSError, TimeoutError, ProtocolError):
-                pass
+            except (OSError, TimeoutError, ProtocolError) as err:
+                if self._first_attempt is not None and not self._first_attempt.done():
+                    self._first_attempt.set_exception(err)
             finally:
                 if self._connected.is_set():
                     self._connected.clear()

@@ -101,6 +101,21 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.assertGreaterEqual(self.commands.count("status"), 2)
         self.assertEqual(self.commands[-1], "msg")
 
+    async def test_start_surfaces_first_transport_error(self):
+        async def missing_port():
+            raise FileNotFoundError("/dev/ttyUSB0")
+
+        connection = LoeweConnection(
+            missing_port,
+            lambda _event: None,
+            timeout=1,
+            reconnect_min=0.01,
+            reconnect_max=0.02,
+        )
+        self.addAsyncCleanup(connection.close)
+        with self.assertRaisesRegex(FileNotFoundError, "/dev/ttyUSB0"):
+            await connection.start()
+
     async def test_validate_entire_batch_before_writing(self):
         with self.assertRaises(ValueError):
             await self.connection.execute(*list_menu("Home", ["é" * 130]))
