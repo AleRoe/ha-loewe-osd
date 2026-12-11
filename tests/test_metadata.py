@@ -1,5 +1,6 @@
 """Check install metadata and translated action coverage."""
 
+import ast
 import json
 from pathlib import Path
 import re
@@ -43,6 +44,30 @@ class MetadataTest(unittest.TestCase):
         )
         self.assertEqual(actions, set(translations["services"]))
         self.assertEqual(actions, set(icons["services"]))
+
+    def test_state_writing_dispatcher_handlers_are_callbacks(self):
+        """Prevent dispatcher handlers from running in executor threads."""
+        for filename in ("entity.py", "event.py"):
+            tree = ast.parse((COMPONENT / filename).read_text(encoding="utf-8"))
+            state_writers = [
+                node
+                for node in ast.walk(tree)
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and any(
+                    isinstance(call, ast.Call)
+                    and isinstance(call.func, ast.Attribute)
+                    and call.func.attr == "async_write_ha_state"
+                    for call in ast.walk(node)
+                )
+            ]
+            for function in state_writers:
+                decorators = {
+                    decorator.id
+                    for decorator in function.decorator_list
+                    if isinstance(decorator, ast.Name)
+                }
+                with self.subTest(filename=filename, function=function.name):
+                    self.assertIn("callback", decorators)
 
 
 if __name__ == "__main__":

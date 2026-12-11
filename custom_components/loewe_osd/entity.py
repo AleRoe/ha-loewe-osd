@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity import Entity
@@ -34,7 +35,9 @@ class LoeweEntity(Entity):
             )
         )
 
+    @callback
     def _handle_runtime_update(self, entry_id: str) -> None:
+        """Handle a dispatcher update in the event loop."""
         if entry_id == self._entry.entry_id:
             self.async_write_ha_state()
 

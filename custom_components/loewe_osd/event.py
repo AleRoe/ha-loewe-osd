@@ -3,7 +3,7 @@
 from typing import Any
 
 from homeassistant.components.event import EventEntity
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -39,12 +39,14 @@ class LoeweEventEntity(LoeweEntity, EventEntity):
             async_dispatcher_connect(self.hass, SIGNAL_EVENT, self._handle_event)
         )
 
+    @callback
     def _handle_event(
         self,
         entry_id: str,
         event_type: str,
         event_data: dict[str, Any],
     ) -> None:
+        """Publish a dispatcher event in the event loop."""
         if entry_id != self._entry.entry_id or event_type == "status":
             return
         self._trigger_event(event_type, event_data)
