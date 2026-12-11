@@ -95,6 +95,9 @@ class MetadataTest(unittest.TestCase):
         self.assertIn("menu_ir_passthrough(ir_event)", runtime_text)
         self.assertIn("er.async_get_effective_area_id", runtime_text)
         self.assertIn("entity_menu_row(", runtime_text)
+        self.assertIn("async_translate_state(", runtime_text)
+        self.assertIn("state.domain", runtime_text)
+        self.assertIn("entity_entry.translation_key", runtime_text)
 
     def test_state_writing_dispatcher_handlers_are_callbacks(self):
         """Prevent dispatcher handlers from running in executor threads."""

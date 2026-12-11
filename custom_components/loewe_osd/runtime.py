@@ -8,10 +8,17 @@ from dataclasses import dataclass, field
 import logging
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import (
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
 from homeassistant.helpers import area_registry as ar, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.translation import async_translate_state
 
 from .const import (
     CONF_ENTRY_POINT_DESCRIPTION,
@@ -169,7 +176,7 @@ class LoeweRuntime:
                     entity_menu_row(
                         state.attributes.get("friendly_name", entity_id),
                         area_name,
-                        state.state,
+                        self._localized_state_value(state),
                     )
                 )
         commands = list_menu(self._menu_title, rows, selected=self.selected)
@@ -189,6 +196,18 @@ class LoeweRuntime:
             return ""
         area = ar.async_get(self.hass).async_get_area(area_id)
         return area.name if area is not None else ""
+
+    def _localized_state_value(self, state: State) -> str:
+        """Return the state using Home Assistant's configured language."""
+        entity_entry = er.async_get(self.hass).async_get(state.entity_id)
+        return async_translate_state(
+            self.hass,
+            state.state,
+            state.domain,
+            None if entity_entry is None else entity_entry.platform,
+            None if entity_entry is None else entity_entry.translation_key,
+            state.attributes.get("device_class"),
+        )
 
     async def show_dialog(self, title: str, message: str, ok_label: str) -> None:
         """Open and remember an interactive message dialog."""

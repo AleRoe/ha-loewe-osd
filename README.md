@@ -55,7 +55,9 @@ Assistant entities. Activating the configured television entry point or its
 remote shortcut opens a three-column menu containing each entity's friendly
 name, its Home Assistant room name when assigned, and its live state. Entities
 without an assigned room leave the middle column empty. Closing the menu stops
-its state listener. The OK key continues
+its state listener. Translatable state values use Home Assistant's configured
+system language and fall back to the raw state when no translation exists. The
+OK key continues
 to emit an event only; this initial version does not control the selected entity.
 While a dynamic menu is open, the integration temporarily disables direct
 physical-remote handling with the protocol's IR receiver status bit and forwards
