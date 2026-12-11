@@ -190,10 +190,11 @@ class LoeweConnection:
         if self._runner is None:
             self._first_attempt = asyncio.get_running_loop().create_future()
             self._runner = asyncio.create_task(self._run(), name="loewe-osd-session")
-        # Bootstrap sends both the immediate ``status`` command and the
-        # wake-up ``notify`` command.  The latter may wait for the television's
-        # main controller to boot, so it must not share one command timeout.
-        startup_timeout = self._timeout + max(self._timeout, WAKEUP_TIMEOUT)
+        # Bootstrap first synchronizes with the command prompt, then sends the
+        # immediate ``status`` command and the wake-up ``notify`` command. The
+        # latter may wait for the television's main controller to boot, so each
+        # phase needs its own timeout allowance.
+        startup_timeout = 2 * self._timeout + max(self._timeout, WAKEUP_TIMEOUT)
         async with asyncio.timeout(startup_timeout):
             if self._first_attempt is not None:
                 await asyncio.shield(self._first_attempt)
@@ -221,6 +222,11 @@ class LoeweConnection:
                     self._read(reader), name="loewe-osd-reader"
                 )
                 async with self._command_lock:
+                    # The Loewe link layer requires Return before the first
+                    # command so both peers are synchronized at a fresh prompt.
+                    await self._exchange(
+                        b"\r", description="the initial Loewe prompt"
+                    )
                     status_lines = await self._exchange(encode("status"))
                     if not any(
                         line.lower().startswith("status ") for line in status_lines
@@ -252,7 +258,11 @@ class LoeweConnection:
                 delay = min(delay * 2, self._reconnect_max)
 
     async def _exchange(
-        self, payload: bytes, *, timeout: float | None = None
+        self,
+        payload: bytes,
+        *,
+        timeout: float | None = None,
+        description: str | None = None,
     ) -> list[str]:
         if (
             self._reader_task is None
@@ -270,10 +280,14 @@ class LoeweConnection:
                 async with asyncio.timeout(timeout or self._timeout):
                     lines = await reply
             except TimeoutError as err:
-                command = payload.rstrip(b"\r").decode("ascii", errors="replace")
-                raise ProtocolError(
-                    f"Timed out waiting for a reply to '{command}'"
-                ) from err
+                if description is not None:
+                    message = f"Timed out waiting for {description}"
+                else:
+                    command = payload.rstrip(b"\r").decode(
+                        "ascii", errors="replace"
+                    )
+                    message = f"Timed out waiting for a reply to '{command}'"
+                raise ProtocolError(message) from err
         finally:
             self._reply = None
             self._command = None

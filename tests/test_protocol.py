@@ -25,6 +25,8 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.commands = []
         self.events = asyncio.Queue()
         self.connection_states = []
+        self.prompt_delay = 0
+        self.send_prompt = True
         self.notify_delay = 0
         self.server = await asyncio.start_server(self.fake_tv, "127.0.0.1", 0)
         self.addAsyncCleanup(self.server.wait_closed)
@@ -46,6 +48,11 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
                 command = (await reader.readuntil(b"\r")).decode().rstrip("\r")
                 self.commands.append(command)
                 match command:
+                    case "":
+                        await asyncio.sleep(self.prompt_delay)
+                        if not self.send_prompt:
+                            continue
+                        writer.write(b">")
                     case "status" | "notify 1 status":
                         if command == "notify 1 status":
                             await asyncio.sleep(self.notify_delay)
@@ -84,6 +91,7 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             self.commands,
             [
+                "",
                 "status",
                 "notify 1 status",
                 *menu,
@@ -93,6 +101,20 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.connection_states, [True])
 
+    async def test_bootstrap_waits_for_initial_prompt(self):
+        self.prompt_delay = 0.1
+        await self.connection.start()
+        self.assertTrue(self.connection.connected)
+        self.assertEqual(self.commands[:3], ["", "status", "notify 1 status"])
+
+    async def test_bootstrap_reports_missing_initial_prompt(self):
+        self.send_prompt = False
+        with self.assertRaisesRegex(
+            ProtocolError, "Timed out waiting for the initial Loewe prompt"
+        ):
+            await self.connection.start()
+        self.assertEqual(self.commands, [""])
+
     async def test_rejection_and_disconnect_reconnect(self):
         await self.connection.start()
         with self.assertRaises(ProtocolError):
@@ -101,6 +123,7 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
             await self.connection.execute("msg disconnect")
         await asyncio.sleep(0.03)
         await self.connection.execute("msg")
+        self.assertGreaterEqual(self.commands.count(""), 2)
         self.assertGreaterEqual(self.commands.count("status"), 2)
         self.assertEqual(self.commands[-1], "msg")
 
@@ -123,7 +146,9 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.notify_delay = 1.1
         await self.connection.start()
         self.assertTrue(self.connection.connected)
-        self.assertEqual(self.commands[:2], ["status", "notify 1 status"])
+        self.assertEqual(
+            self.commands[:3], ["", "status", "notify 1 status"]
+        )
 
     async def test_validate_entire_batch_before_writing(self):
         with self.assertRaises(ValueError):

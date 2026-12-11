@@ -17,7 +17,8 @@ SL420 chassis.
 - Connection and television power-mode entities.
 - Entity-bound two-column menus that update visible Home Assistant states.
 - Serialized command batches, continuous bidirectional reading, exponential
-  reconnect, and restoration of desired entry points/menu after standby.
+  reconnect, prompt synchronization, and restoration of desired entry
+  points/menu after standby.
 
 The implementation is based on Loewe Control Interface Specification V4.1.1,
 especially section 8.4.17. No cloud service is used.
@@ -29,8 +30,9 @@ especially section 8.4.17. No cloud service is used.
 3. Go to **Settings → Devices & services → Add integration → Loewe OSD**.
 4. Choose one transport and enter its endpoint.
 
-The config flow performs only a read-only status query and enables status and
-IR notifications. It does not open a menu or change TV state.
+The config flow synchronizes with the Loewe prompt, performs only a read-only
+status query, and enables status notifications. It does not open a menu or
+change TV state.
 
 ### Local or USB serial
 
