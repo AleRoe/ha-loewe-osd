@@ -63,9 +63,9 @@ only cursor up/down, OK, and BACK through the control interface. Normal remote
 handling is restored when the menu closes, during unload, and before reconnect
 recovery. Loewe also suppresses the television's local front keys while this
 temporary receiver lock is active. The EEPROM-persistent `config ir` setting is
-intentionally not changed. The received IR subsystem is preserved rather than
-filtered, so menu navigation also works when the television uses another input
-channel's subsystem.
+intentionally not changed. IR events from every input-channel subsystem are
+accepted, while the permitted menu-navigation keys are injected on subsystem 0
+where Loewe defines cursor, OK, and BACK.
 
 ### Local or USB serial
 

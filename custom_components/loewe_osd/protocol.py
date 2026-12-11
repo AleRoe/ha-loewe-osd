@@ -183,13 +183,14 @@ def parse_ir(notification: LoeweNotification) -> LoeweIrEvent:
 def menu_ir_passthrough(event: LoeweIrEvent) -> str | None:
     """Return a simulated IR command for keys used by the current menu."""
     # The TV reports different subsystems for different active input channels.
-    # Preserve that value so navigation is not tied to subsystem 0.
+    # Accept those events, but inject menu navigation on subsystem 0 where the
+    # Appendix 1 cursor, OK, and BACK codes are defined.
     if event.system != 0 or event.command not in MENU_IR_COMMANDS:
         return None
     # Physical IR notifications can carry bit 4 to indicate that the receiver
     # is disabled. It must not be sent back as part of the simulated key event.
     status = event.status & 0x0F
-    return f"ir {event.system} {event.subsystem} {event.command} {status}"
+    return f"ir {event.system} 0 {event.command} {status}"
 
 
 def entry_event_from_ir(

@@ -319,29 +319,30 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(IR_RECEIVER_DISABLE_COMMAND, "ir 0 0 0 16")
         self.assertEqual(IR_RECEIVER_ENABLE_COMMAND, "ir 0 0 0 0")
         for command in (32, 33, 38, 63):
-            for received_status, forwarded_status in (
-                (19, 3),
-                (16, 0),
-                (18, 2),
-                (22, 6),
-                (24, 8),
-            ):
-                with self.subTest(command=command, status=received_status):
-                    event = parse_ir(
-                        parse_notification(
-                            f"ir 0 0 {command} {received_status}"
+            for subsystem in (0, 6, 27):
+                for received_status, forwarded_status in (
+                    (19, 3),
+                    (16, 0),
+                    (18, 2),
+                    (22, 6),
+                    (24, 8),
+                ):
+                    with self.subTest(
+                        command=command,
+                        subsystem=subsystem,
+                        status=received_status,
+                    ):
+                        event = parse_ir(
+                            parse_notification(
+                                f"ir 0 {subsystem} {command} {received_status}"
+                            )
                         )
-                    )
-                    self.assertEqual(
-                        menu_ir_passthrough(event),
-                        f"ir 0 0 {command} {forwarded_status}",
-                    )
+                        self.assertEqual(
+                            menu_ir_passthrough(event),
+                            f"ir 0 0 {command} {forwarded_status}",
+                        )
         self.assertIsNone(
             menu_ir_passthrough(parse_ir(parse_notification("ir 0 0 21 3")))
-        )
-        self.assertEqual(
-            menu_ir_passthrough(parse_ir(parse_notification("ir 0 27 32 19"))),
-            "ir 0 27 32 3",
         )
         self.assertIsNone(
             menu_ir_passthrough(parse_ir(parse_notification("ir 1 27 32 19")))
