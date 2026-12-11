@@ -86,7 +86,8 @@ async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
             {
                 vol.Required("title"): cv.string,
                 vol.Required("items"): vol.All(
-                    [vol.All(cv.string, vol.Length(min=1))], vol.Length(min=1, max=10)
+                    [vol.All([cv.string], vol.Length(min=3, max=3))],
+                    vol.Length(min=1, max=10),
                 ),
             }
         ),

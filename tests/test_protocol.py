@@ -96,7 +96,7 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_bootstrap_menu_commands_and_events(self):
         await self.connection.start()
-        menu = list_menu("Home", ["First", "Second"])
+        menu = list_menu("Home", [("First", "", ""), ("Second", "", "")])
         await self.connection.execute(*menu)
         kinds = []
         while len(kinds) < 4:
@@ -199,7 +199,9 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_validate_entire_batch_before_writing(self):
         with self.assertRaises(ValueError):
-            await self.connection.execute(*list_menu("Home", ["é" * 130]))
+            await self.connection.execute(
+                *list_menu("Home", [("é" * 130, "", "")])
+            )
         self.assertEqual(self.commands, [])
 
     def test_text_escaping_and_line_limit(self):
@@ -211,14 +213,10 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
             encode("x" * 256)
 
     def test_menu_variants(self):
-        single_column_menu = list_menu("Home", ["First", "Second"])
-        self.assertIn("cols 3", single_column_menu[0])
-        self.assertEqual(
-            single_column_menu[2], 'dmenu content item 0 "First" "" ""'
-        )
-
         menu = list_menu(
-            "States", [("Kitchen", "on"), ("Hall", "off")], selected=1
+            "States",
+            [("Kitchen", "on", ""), ("Hall", "off", "")],
+            selected=1,
         )
         self.assertIn("cols 3", menu[0])
         self.assertIn("selected 1", menu[0])
@@ -229,6 +227,12 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
             "dmenu status open",
         )
         self.assertEqual(entry_point(0, None), "dmenu entry 0 0")
+        with self.assertRaisesRegex(ValueError, "exactly three text columns"):
+            list_menu("Legacy", [("Kitchen", "on")])
+        with self.assertRaisesRegex(ValueError, "exactly three text columns"):
+            list_menu("Legacy", [("Kitchen",)])
+        with self.assertRaisesRegex(ValueError, "exactly three text columns"):
+            list_menu("Legacy", ["One"])
 
     def test_single_entry_point_disables_old_slot_before_enabling_new(self):
         self.assertEqual(

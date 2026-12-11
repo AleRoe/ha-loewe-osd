@@ -15,8 +15,7 @@ show_menu:
     items:
       required: true
       selector:
-        text:
-          multiple: true
+        object:
 show_entity_menu:
   fields:
     title:

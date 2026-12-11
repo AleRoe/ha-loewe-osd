@@ -102,7 +102,7 @@
       "description": "Open a dynamic list menu with one to ten selectable items.",
       "fields": {
         "title": {"name": "Title", "description": "Menu title."},
-        "items": {"name": "Items", "description": "Selectable menu rows."}
+        "items": {"name": "Items", "description": "One to ten selectable rows, each containing exactly three text columns."}
       }
     },
     "show_entity_menu": {

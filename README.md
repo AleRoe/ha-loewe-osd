@@ -96,6 +96,10 @@ byte stream; the integration does not send set_SERIAL configuration commands.
 - loewe_osd.close_menu
 - loewe_osd.set_entry_point
 
+`loewe_osd.show_menu` requires `items` to be a list of one to ten rows. Every
+row must contain exactly three strings; one- and two-column definitions are
+rejected.
+
 show_entity_menu binds up to ten entity IDs. The selected entity ID is
 included in the OSD event entity attributes, allowing an automation to react
 to onKey without the integration guessing which Home Assistant action is safe.

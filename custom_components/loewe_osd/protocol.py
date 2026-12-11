@@ -248,25 +248,28 @@ def parse_status(notification: LoeweNotification) -> LoeweStatus:
 
 def list_menu(
     title: str,
-    items: Sequence[str] | Sequence[Sequence[str]],
+    items: Sequence[Sequence[str]],
     *,
     selected: int = 0,
     ok_label: str = "Select",
 ) -> tuple[str, ...]:
-    """Build a selectable list menu padded to three columns."""
-    rows = tuple((item,) if isinstance(item, str) else tuple(item) for item in items)
-    if not 1 <= len(rows) <= 10:
+    """Build a selectable list menu with exactly three columns."""
+    raw_rows = tuple(items)
+    if not 1 <= len(raw_rows) <= 10:
         raise ValueError("A list menu requires 1-10 items")
-    columns = len(rows[0])
-    if not 1 <= columns <= 3 or any(len(row) != columns for row in rows):
-        raise ValueError("All menu rows must contain the same 1-3 columns")
-    rows = tuple(row + ("",) * (3 - columns) for row in rows)
-    columns = 3
+    if any(
+        isinstance(row, str)
+        or len(row) != 3
+        or any(not isinstance(value, str) for value in row)
+        for row in raw_rows
+    ):
+        raise ValueError("All menu rows must contain exactly three text columns")
+    rows = tuple(tuple(row) for row in raw_rows)
     if not 0 <= selected < len(rows):
         raise ValueError("The selected menu row is out of range")
 
     commands = [
-        f"dmenu define type list rows {len(rows)} cols {columns} "
+        f"dmenu define type list rows {len(rows)} cols 3 "
         f"items {len(rows)} selected {selected} key ok 1",
         f"dmenu content title {quoted(title)}",
     ]

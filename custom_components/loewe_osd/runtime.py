@@ -126,7 +126,7 @@ class LoeweRuntime:
         await self.client.execute("msg")
 
     async def show_menu(
-        self, title: str, items: Sequence[str] | Sequence[Sequence[str]]
+        self, title: str, items: Sequence[Sequence[str]]
     ) -> None:
         """Open and remember a list menu for standby restoration."""
         self._clear_entity_binding()
@@ -156,14 +156,18 @@ class LoeweRuntime:
         await self._refresh_entity_menu(open_menu=True)
 
     async def _refresh_entity_menu(self, *, open_menu: bool) -> None:
-        rows: list[tuple[str, str]] = []
+        rows: list[tuple[str, str, str]] = []
         for entity_id in self.bound_entity_ids:
             state = self.hass.states.get(entity_id)
             if state is None:
-                rows.append((entity_id, "unknown"))
+                rows.append((entity_id, "unknown", ""))
             else:
                 rows.append(
-                    (state.attributes.get("friendly_name", entity_id), state.state)
+                    (
+                        state.attributes.get("friendly_name", entity_id),
+                        state.state,
+                        "",
+                    )
                 )
         commands = list_menu(self._menu_title, rows, selected=self.selected)
         self._menu_commands = commands
