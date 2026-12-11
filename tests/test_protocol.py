@@ -46,8 +46,8 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
                 command = (await reader.readuntil(b"\r")).decode().rstrip("\r")
                 self.commands.append(command)
                 match command:
-                    case "status" | "notify 1 status ir":
-                        if command == "notify 1 status ir":
+                    case "status" | "notify 1 status":
+                        if command == "notify 1 status":
                             await asyncio.sleep(self.notify_delay)
                         writer.write(b"status tv off pipoff recoff\r\n>")
                     case "version":
@@ -85,7 +85,7 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
             self.commands,
             [
                 "status",
-                "notify 1 status ir",
+                "notify 1 status",
                 *menu,
                 "dmenu status close",
                 "dmenu undefine",
@@ -123,7 +123,7 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.notify_delay = 1.1
         await self.connection.start()
         self.assertTrue(self.connection.connected)
-        self.assertEqual(self.commands[:2], ["status", "notify 1 status ir"])
+        self.assertEqual(self.commands[:2], ["status", "notify 1 status"])
 
     async def test_validate_entire_batch_before_writing(self):
         with self.assertRaises(ValueError):
@@ -159,6 +159,7 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(status.osd_available)
         event = parse_notification("dmenu event onKey ok")
         self.assertEqual((event.kind, event.values), ("onKey", ("ok",)))
+        self.assertIsNone(parse_notification("ir 0 0 38 3"))
 
 
 if __name__ == "__main__":

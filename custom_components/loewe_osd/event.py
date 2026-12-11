@@ -1,4 +1,4 @@
-"""Native Home Assistant event entity for Loewe remote and OSD events."""
+"""Native Home Assistant event entity for interactive Loewe OSD events."""
 
 from typing import Any
 
@@ -11,7 +11,7 @@ from . import LoeweConfigEntry
 from .const import SIGNAL_EVENT
 from .entity import LoeweEntity
 
-EVENT_TYPES = ["onOpen", "onClose", "onKey", "onSelect", "onEntry", "ir"]
+EVENT_TYPES = ["onOpen", "onClose", "onKey", "onSelect", "onEntry"]
 
 
 async def async_setup_entry(
@@ -24,7 +24,7 @@ async def async_setup_entry(
 
 
 class LoeweEventEntity(LoeweEntity, EventEntity):
-    """Publish interactive OSD and optional remote-control notifications."""
+    """Publish interactive OSD notifications."""
 
     _attr_translation_key = "remote_event"
     _attr_event_types = EVENT_TYPES

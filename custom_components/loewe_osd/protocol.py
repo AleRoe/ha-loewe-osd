@@ -77,8 +77,6 @@ def parse_notification(line: str) -> LoeweNotification | None:
         return LoeweNotification(parts[2], tuple(parts[3:]), line)
     if len(parts) == 5 and parts[0].lower() == "status":
         return LoeweNotification("status", tuple(parts[1:]), line)
-    if len(parts) >= 4 and parts[0].lower() == "ir":
-        return LoeweNotification("ir", tuple(parts[1:]), line)
     return None
 
 
@@ -229,7 +227,7 @@ class LoeweConnection:
                     ):
                         raise ProtocolError("The endpoint did not return a Loewe status")
                     await self._exchange(
-                        encode("notify 1 status ir"),
+                        encode("notify 1 status"),
                         timeout=max(self._timeout, WAKEUP_TIMEOUT),
                     )
                 self._connected.set()

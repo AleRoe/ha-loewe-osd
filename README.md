@@ -13,7 +13,7 @@ SL420 chassis.
 - Interactive list menus, message dialogs, simple messages, and two Loewe
   Home Automation entry points.
 - A native Home Assistant event entity for onOpen, onClose, onKey, onSelect,
-  onEntry, and remote-control IR notifications.
+  and onEntry notifications.
 - Connection and television power-mode entities.
 - Entity-bound two-column menus that update visible Home Assistant states.
 - Serialized command batches, continuous bidirectional reading, exponential
