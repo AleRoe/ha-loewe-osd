@@ -79,6 +79,14 @@ to onKey without the integration guessing which Home Assistant action is safe.
 
 The integration adds no custom automation conditions or trigger platform.
 Automations use the native OSD event entity and its event_type attribute.
+Dynamic-menu event parameters are exposed as typed attributes:
+
+- `onEntry`: `entry_point_id` (`0` or `1`)
+- `onSelect`: `selected_index`
+- `onKey`: `key`
+
+The original protocol arguments remain available in `values` for backward
+compatibility.
 
 ## Removal
 

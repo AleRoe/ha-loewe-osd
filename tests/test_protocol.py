@@ -18,6 +18,7 @@ parse_notification = protocol["parse_notification"]
 parse_status = protocol["parse_status"]
 single_entry_point = protocol["single_entry_point"]
 encode = protocol["encode"]
+event_parameters = protocol["event_parameters"]
 quoted = protocol["quoted"]
 
 
@@ -226,6 +227,28 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         event = parse_notification("dmenu event onKey ok")
         self.assertEqual((event.kind, event.values), ("onKey", ("ok",)))
         self.assertIsNone(parse_notification("ir 0 0 38 3"))
+
+    def test_dynamic_menu_events_have_typed_parameters(self):
+        self.assertEqual(
+            event_parameters(parse_notification("dmenu event onEntry 1")),
+            {"entry_point_id": 1},
+        )
+        self.assertEqual(
+            event_parameters(parse_notification("dmenu event onSelect 3")),
+            {"selected_index": 3},
+        )
+        self.assertEqual(
+            event_parameters(parse_notification("dmenu event onKey F1")),
+            {"key": "F1"},
+        )
+        self.assertEqual(
+            event_parameters(parse_notification("dmenu event onEntry invalid")),
+            {},
+        )
+        self.assertEqual(
+            event_parameters(parse_notification("dmenu event onSelect -1")),
+            {},
+        )
 
 
 if __name__ == "__main__":

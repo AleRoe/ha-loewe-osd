@@ -81,6 +81,30 @@ def parse_notification(line: str) -> LoeweNotification | None:
     return None
 
 
+def event_parameters(notification: LoeweNotification) -> dict[str, int | str]:
+    """Return typed parameters for a dynamic-menu event notification."""
+    if not notification.values:
+        return {}
+    value = notification.values[0]
+    if notification.kind == "onEntry":
+        try:
+            entry_point_id = int(value)
+        except ValueError:
+            return {}
+        if entry_point_id in (0, 1):
+            return {"entry_point_id": entry_point_id}
+    elif notification.kind == "onSelect":
+        try:
+            selected_index = int(value)
+        except ValueError:
+            return {}
+        if selected_index >= 0:
+            return {"selected_index": selected_index}
+    elif notification.kind == "onKey":
+        return {"key": value}
+    return {}
+
+
 def parse_status(notification: LoeweNotification) -> LoeweStatus:
     """Convert a status notification into a typed value."""
     if notification.kind != "status" or len(notification.values) != 4:

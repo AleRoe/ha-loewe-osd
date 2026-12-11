@@ -26,10 +26,11 @@ from .protocol import (
     LoeweConnection,
     LoeweNotification,
     LoeweStatus,
+    ProtocolError,
+    event_parameters,
     list_menu,
     message_dialog,
     parse_status,
-    ProtocolError,
     quoted,
     single_entry_point,
 )
@@ -201,20 +202,22 @@ class LoeweRuntime:
 
     @callback
     def _on_notification(self, notification: LoeweNotification) -> None:
+        parameters = event_parameters(notification)
         if notification.kind == "status":
             old_osd_available = self.status.osd_available if self.status else False
             self.status = parse_status(notification)
             if self.status.osd_available and not old_osd_available:
                 self._schedule_restore()
-        elif notification.kind == "onSelect" and notification.values:
-            try:
-                self.selected = int(notification.values[0])
-            except ValueError:
+        elif notification.kind == "onSelect":
+            selected_index = parameters.get("selected_index")
+            if isinstance(selected_index, int):
+                self.selected = selected_index
+            else:
                 _LOGGER.debug("Ignoring invalid Loewe selection: %s", notification.raw)
 
         event_data: dict[str, object] = {
-            "event_type": notification.kind,
             "values": list(notification.values),
+            **parameters,
         }
         if self.bound_entity_ids and self.selected < len(self.bound_entity_ids):
             event_data["entity_id"] = self.bound_entity_ids[self.selected]
