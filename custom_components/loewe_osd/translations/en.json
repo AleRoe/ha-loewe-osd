@@ -65,7 +65,7 @@
           "entry_point_remote_key": "Optional key to activate menu",
           "menu_enabled": "Open the configured entity menu when the entry point or remote key is activated.",
           "menu_title": "Title displayed at the top of the television menu.",
-          "menu_entity_ids": "Select one to ten entities. Their names and live states are shown in a three-column menu."
+          "menu_entity_ids": "Select one to ten entities. The columns show entity name, assigned room (if any), and live state."
         }
       }
     },
@@ -110,7 +110,7 @@
     },
     "show_entity_menu": {
       "name": "Show entity menu",
-      "description": "Open a three-column menu with live Home Assistant entity states.",
+      "description": "Open a menu with entity name, assigned room (if any), and live Home Assistant state.",
       "fields": {
         "title": {"name": "Title", "description": "Menu title."},
         "entity_ids": {

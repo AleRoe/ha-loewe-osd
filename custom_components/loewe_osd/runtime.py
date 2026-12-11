@@ -9,6 +9,7 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.helpers import area_registry as ar, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event
 
@@ -35,6 +36,7 @@ from .protocol import (
     LoeweNotification,
     LoeweStatus,
     ProtocolError,
+    entity_menu_row,
     entry_event_from_ir,
     event_parameters,
     list_menu,
@@ -159,14 +161,15 @@ class LoeweRuntime:
         rows: list[tuple[str, str, str]] = []
         for entity_id in self.bound_entity_ids:
             state = self.hass.states.get(entity_id)
+            area_name = self._entity_area_name(entity_id)
             if state is None:
-                rows.append((entity_id, "unknown", ""))
+                rows.append(entity_menu_row(entity_id, area_name, "unknown"))
             else:
                 rows.append(
-                    (
+                    entity_menu_row(
                         state.attributes.get("friendly_name", entity_id),
+                        area_name,
                         state.state,
-                        "",
                     )
                 )
         commands = list_menu(self._menu_title, rows, selected=self.selected)
@@ -175,6 +178,17 @@ class LoeweRuntime:
             await self._open_dynamic_menu(commands)
         else:
             await self.client.execute(*commands[1:-2], "dmenu status update")
+
+    def _entity_area_name(self, entity_id: str) -> str:
+        """Return the entity's effective Home Assistant area name."""
+        entity_entry = er.async_get(self.hass).async_get(entity_id)
+        if entity_entry is None:
+            return ""
+        area_id = er.async_get_effective_area_id(self.hass, entity_entry)
+        if area_id is None:
+            return ""
+        area = ar.async_get(self.hass).async_get_area(area_id)
+        return area.name if area is not None else ""
 
     async def show_dialog(self, title: str, message: str, ok_label: str) -> None:
         """Open and remember an interactive message dialog."""

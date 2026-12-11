@@ -93,6 +93,8 @@ class MetadataTest(unittest.TestCase):
         self.assertIn("IR_RECEIVER_DISABLE_COMMAND", runtime_text)
         self.assertIn("IR_RECEIVER_ENABLE_COMMAND", runtime_text)
         self.assertIn("menu_ir_passthrough(ir_event)", runtime_text)
+        self.assertIn("er.async_get_effective_area_id", runtime_text)
+        self.assertIn("entity_menu_row(", runtime_text)
 
     def test_state_writing_dispatcher_handlers_are_callbacks(self):
         """Prevent dispatcher handlers from running in executor threads."""

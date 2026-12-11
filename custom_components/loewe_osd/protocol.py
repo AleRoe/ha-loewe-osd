@@ -285,6 +285,11 @@ def list_menu(
     return tuple(commands)
 
 
+def entity_menu_row(name: str, area_name: str, value: str) -> tuple[str, str, str]:
+    """Return an entity row in the fixed OSD column order."""
+    return name, area_name, value
+
+
 def message_dialog(
     title: str, message: str, *, ok_label: str = "OK"
 ) -> tuple[str, ...]:

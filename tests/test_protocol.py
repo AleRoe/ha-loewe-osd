@@ -15,6 +15,7 @@ IR_KEYS = protocol["IR_KEYS"]
 IR_RECEIVER_DISABLE_COMMAND = protocol["IR_RECEIVER_DISABLE_COMMAND"]
 IR_RECEIVER_ENABLE_COMMAND = protocol["IR_RECEIVER_ENABLE_COMMAND"]
 encode = protocol["encode"]
+entity_menu_row = protocol["entity_menu_row"]
 entry_point = protocol["entry_point"]
 entry_event_from_ir = protocol["entry_event_from_ir"]
 event_parameters = protocol["event_parameters"]
@@ -233,6 +234,16 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
             list_menu("Legacy", [("Kitchen",)])
         with self.assertRaisesRegex(ValueError, "exactly three text columns"):
             list_menu("Legacy", ["One"])
+
+    def test_entity_menu_row_has_fixed_column_order(self):
+        self.assertEqual(
+            entity_menu_row("Kitchen light", "Kitchen", "on"),
+            ("Kitchen light", "Kitchen", "on"),
+        )
+        self.assertEqual(
+            entity_menu_row("Outside temperature", "", "8.4"),
+            ("Outside temperature", "", "8.4"),
+        )
 
     def test_single_entry_point_disables_old_slot_before_enabling_new(self):
         self.assertEqual(
