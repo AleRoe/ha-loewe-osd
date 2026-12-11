@@ -58,12 +58,6 @@ class LoeweIrKey:
         """Return the stable options-flow representation."""
         return f"{self.system}:{self.subsystem}:{self.command}"
 
-    @property
-    def label(self) -> str:
-        """Return a human-readable label including the protocol address."""
-        return f"{self.name} ({self.system}/{self.subsystem}/{self.command})"
-
-
 @dataclass(frozen=True, slots=True)
 class LoeweIrEvent:
     """A decoded IR notification received from the television."""
@@ -198,8 +192,7 @@ def entry_event_from_ir(
         return None
     if (
         event.is_first_command
-        and (event.system, event.subsystem, event.command)
-        == (key.system, key.subsystem, key.command)
+        and event.command == key.command
     ):
         return LoeweNotification(
             "onEntry", (str(entry_point_id),), notification.raw

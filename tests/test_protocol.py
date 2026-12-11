@@ -271,6 +271,7 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
     def test_appendix_ir_key_first_press_maps_to_entry_event(self):
         self.assertEqual(len(IR_KEYS), 55)
         self.assertEqual(len({key.value for key in IR_KEYS}), len(IR_KEYS))
+        self.assertEqual(sum(key.subsystem == 0 for key in IR_KEYS), 45)
         press = parse_notification("ir 0 0 49 3")
         mapped = entry_event_from_ir(press, "0:0:49", 1)
         self.assertEqual((mapped.kind, mapped.values), ("onEntry", ("1",)))
@@ -285,6 +286,9 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
                     entry_event_from_ir(repeat_or_release, "0:0:49", 1)
                 )
         self.assertIsNone(entry_event_from_ir(press, "0:0:11", 1))
+        other_subsystem = parse_notification("ir 0 27 49 3")
+        mapped = entry_event_from_ir(other_subsystem, "0:0:49", 1)
+        self.assertEqual((mapped.kind, mapped.values), ("onEntry", ("1",)))
 
 
 if __name__ == "__main__":

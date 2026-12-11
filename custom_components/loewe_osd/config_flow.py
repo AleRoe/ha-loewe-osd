@@ -271,8 +271,9 @@ class LoeweOptionsFlow(OptionsFlow):
                             options=[
                                 {"value": "", "label": "None"},
                                 *(
-                                    {"value": key.value, "label": key.label}
+                                    {"value": key.value, "label": key.name}
                                     for key in IR_KEYS
+                                    if key.subsystem == 0
                                 ),
                             ],
                             mode=SelectSelectorMode.DROPDOWN,

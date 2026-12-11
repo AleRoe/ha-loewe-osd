@@ -52,14 +52,14 @@
           "entry_point_slot": "Slot",
           "entry_point_name": "Name",
           "entry_point_description": "Description",
-          "entry_point_remote_key": "Remote shortcut"
+          "entry_point_remote_key": "Remote-Key"
         },
         "data_description": {
           "entry_point_enabled": "Show this entry point in the television's Home Automation menu.",
           "entry_point_slot": "Use Loewe entry point 0 or 1.",
           "entry_point_name": "Label shown in the Home Automation menu.",
           "entry_point_description": "Optional secondary text shown by the television.",
-          "entry_point_remote_key": "Optional Loewe key which triggers the same onEntry event as selecting this entry in the television menu."
+          "entry_point_remote_key": "Optional key to activate menu"
         }
       }
     }

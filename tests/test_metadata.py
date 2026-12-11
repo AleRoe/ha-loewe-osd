@@ -55,9 +55,12 @@ class MetadataTest(unittest.TestCase):
         )
         self.assertEqual(strings["options"], translations["options"])
 
-    def test_short_choice_lists_use_dropdowns(self):
-        """Keep compact dropdowns for serial framing and entry-point slot."""
-        tree = ast.parse((COMPONENT / "config_flow.py").read_text(encoding="utf-8"))
+    def test_choice_lists_use_dropdowns(self):
+        """Use dropdowns for serial, slot, and remote-key choices."""
+        config_flow_text = (COMPONENT / "config_flow.py").read_text(
+            encoding="utf-8"
+        )
+        tree = ast.parse(config_flow_text)
         selector_configs = [
             node
             for node in ast.walk(tree)
@@ -72,6 +75,9 @@ class MetadataTest(unittest.TestCase):
             )
             self.assertIsInstance(mode, ast.Attribute)
             self.assertEqual(mode.attr, "DROPDOWN")
+
+        self.assertIn('"label": key.name', config_flow_text)
+        self.assertIn("if key.subsystem == 0", config_flow_text)
 
     def test_state_writing_dispatcher_handlers_are_callbacks(self):
         """Prevent dispatcher handlers from running in executor threads."""
