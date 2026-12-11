@@ -1,135 +1,255 @@
 # Loewe OSD for Home Assistant
 
-Local, asynchronous Home Assistant integration for the Loewe Control
-Interface V4 dynamic OSD protocol. The initial hardware target is the Loewe
-SL420 chassis.
+`loewe_osd` is a fully local, asynchronous Home Assistant custom integration
+for the Loewe Control Interface V4 dynamic-menu protocol. The initial hardware
+target is the Loewe SL420 chassis. The implementation follows the
+[Loewe Control Interface Specification V4.1.1](https://cdn.loewe.tv/manuals/de/plus/Control%20Interface/control_interface_specification_SL3xx-SL4xx_V4.1.1.pdf),
+especially chapter 8.4.17.
 
-## Current capabilities
+## Current functionality
 
-- Native serialx transport for Raspberry Pi UARTs such as /dev/ttyAMA10 and
-  USB serial adapters.
-- Native serialx ESPHome serial_proxy URLs.
-- Transparent Global Caché serial-over-TCP transport on port 4999.
-- Interactive list menus, message dialogs, simple messages, and two Loewe
-  Home Automation entry-point slots, with exactly one slot managed by the
-  integration at a time.
-- A native Home Assistant event entity for onOpen, onClose, onKey, onSelect,
-  and onEntry notifications.
+- Local and USB serial connections through `serialx`, including Raspberry Pi
+  UARTs such as `/dev/ttyAMA10`.
+- ESPHome `serial_proxy` connections through the `serialx` ESPHome URL scheme.
+- Global Cache transparent serial-over-TCP connections, normally on port 4999.
+- A configurable Loewe Home Automation entry point in slot 0 or 1. The
+  integration manages only one enabled slot at a time.
+- An optional remote-control shortcut that opens the configured menu.
+- Interactive dynamic list menus, message dialogs, and simple messages.
+- Entity menus with live Home Assistant state updates.
+- A native Home Assistant event entity for `onOpen`, `onClose`, `onKey`,
+  `onSelect`, and `onEntry`.
 - Connection and television power-mode entities.
-- Entity-bound three-column menus that update visible Home Assistant states.
-- Serialized command batches, continuous bidirectional reading, exponential
-  reconnect, prompt synchronization, and restoration of desired entry
-  points/menu after standby.
+- Serialized bidirectional communication, prompt synchronization, automatic
+  reconnection, and OSD restoration after standby.
 
-The implementation is based on Loewe Control Interface Specification V4.1.1,
-especially section 8.4.17. No cloud service is used.
+The integration does not use a cloud service.
+
+## Requirements
+
+- Home Assistant 2026.12.1 or later, as declared in `hacs.json`.
+- A Loewe television with the Control Interface enabled. Development currently
+  targets the SL420 chassis.
+- A bidirectional serial connection with TX, RX, and GND wired correctly, or a
+  compatible serial proxy or bridge.
+
+The Loewe defaults are 9600 baud, 8 data bits, no parity, and one stop bit.
 
 ## Installation
 
-1. Install this repository as a custom integration through HACS.
-2. Restart Home Assistant.
-3. Go to **Settings → Devices & services → Add integration → Loewe OSD**.
-4. Choose one transport and enter its endpoint.
+1. Add this repository to HACS as a custom integration repository.
+2. Install **Loewe OSD**.
+3. Restart Home Assistant.
+4. Open **Settings > Devices & services > Add integration > Loewe OSD**.
+5. Select a transport and enter its connection settings.
 
-The config flow synchronizes with the Loewe prompt, performs only a read-only
-status query, and enables status notifications. It does not open a menu or
-change TV state.
+Only one Loewe OSD config entry is supported. To change the transport or its
+endpoint, remove the config entry and add it again.
 
-After setup, open the integration and choose **Configure** to enable its one
-Home Automation entry point. Select slot 0 or 1 and set its name and optional
-description. The choice is persisted across Home Assistant restarts and is
-restored when the TV returns from standby. Changing slots disables the old
-slot if it was previously managed by this integration; a slot never selected
-here is left untouched.
+## Connection setup
 
-An optional remote shortcut can be selected from the subsystem 0 IR keys in
-Appendix 1 of the Loewe specification. While an enabled entry point has a
-shortcut, the integration explicitly subscribes with `notify 1 ir`. The first
-telegram with the matching control code emits the same `onEntry` event and
-`entry_point_id` as the television menu, with `source: remote_key`; the IR
-subsystem is intentionally not part of the match. Repeats and release
-telegrams are ignored. Native menu selection uses `source: loewe_menu`.
+### Local UART or USB serial
 
-The same options screen can define an automatic OSD menu with one to ten Home
-Assistant entities. Activating the configured television entry point or its
-remote shortcut opens a three-column menu containing each entity's friendly
-name, its Home Assistant room name when assigned, and its live state. Entities
-without an assigned room leave the middle column empty. Closing the menu stops
-its state listener. Translatable state values use Home Assistant's configured
-system language and fall back to the raw state when no translation exists. The
-OK key continues
-to emit an event only; this initial version does not control the selected entity.
-While a dynamic menu is open, the integration temporarily disables direct
-physical-remote handling with the protocol's IR receiver status bit and forwards
-only cursor up/down, OK, and BACK through the control interface. Normal remote
-handling is restored when the menu closes, during unload, and before reconnect
-recovery. Loewe also suppresses the television's local front keys while this
-temporary receiver lock is active. The EEPROM-persistent `config ir` setting is
-intentionally not changed. IR events from every input-channel subsystem are
-accepted, while the permitted menu-navigation keys are injected on subsystem 0
-where Loewe defines cursor, OK, and BACK.
+Enter the serial device path and serial parameters. The flow suggests
+`/dev/ttyAMA10` for a Raspberry Pi 5, but a stable
+`/dev/serial/by-id/...` path is preferable for USB adapters when available.
+The device must be visible inside the Home Assistant Core container.
 
-### Local or USB serial
+### ESPHome serial proxy
 
-The Loewe defaults are 9600 baud, 8 data bits, no parity, and one stop bit.
-The Raspberry Pi 5 default shown by the flow is /dev/ttyAMA10. Confirm that
-the device is exposed to the Home Assistant Core container before setup.
+Configure an ESPHome `serial_proxy` and enter a URL such as:
 
-### ESPHome
+```text
+esphome://loewe-proxy.local:6053/?port_name=Loewe
+```
 
-Configure an ESPHome serial_proxy and use a URL such as:
+Enter the ESPHome API encryption key separately. The proxy must use the same
+serial parameters as the television.
 
-    esphome://loewe-proxy.local:6053/?port_name=Loewe
+### Global Cache
 
-Supply the API encryption key separately. The proxy must use the same serial
-settings as the television.
+Enter the bridge host and transparent serial TCP port, normally `4999`.
+Configure baud rate, parity, and stop bits on the Global Cache device itself.
+The integration does not send `set_SERIAL` commands.
 
-### Global Caché
+### Connection validation
 
-Use the Global Caché host and TCP port 4999. Configure baud rate, parity, and
-stop bits in the Global Caché interface itself. Port 4999 is a transparent
-byte stream; the integration does not send set_SERIAL configuration commands.
+The config flow opens the endpoint, synchronizes with the Loewe prompt, sends a
+read-only `status` query, and enables status notifications for that temporary
+session. It does not open an OSD menu or change power, program, or volume.
+
+If the endpoint opens but no valid Loewe status is returned, check the serial
+parameters, TX/RX direction, common ground, and the television's Control
+Interface setting.
+
+## Entry point and automatic menu
+
+After setup, select **Configure** on the integration. The options flow provides:
+
+- **Enabled**: show or hide the integration's Home Automation entry point.
+- **Slot**: use Loewe entry-point index 0 or 1.
+- **Name and description**: text displayed in the television menu.
+- **Remote-Key**: optional shortcut selected from the known subsystem 0 keys.
+- **Automatic OSD menu**: open an entity menu from the entry point or shortcut.
+- **Menu title and entities**: select one to ten Home Assistant entities.
+
+Changing from slot 0 to slot 1, or back, disables the previously managed slot.
+A slot never selected by this integration is left untouched. Option changes are
+applied to the active runtime without reloading the transport.
+
+The shortcut matches the first telegram by command value; the received IR
+subsystem is deliberately not part of the match. Repeat and release telegrams
+are ignored. Both a native Loewe entry selection and the shortcut produce an
+`onEntry` event with the configured index. The event `source` is respectively
+`loewe_menu` or `remote_key`.
+
+## Entity menu layout
+
+Every list menu has exactly three columns. Automatic and
+`loewe_osd.show_entity_menu` menus use this fixed layout:
+
+1. Entity friendly name.
+2. Effective Home Assistant area name, or an empty string when no area exists.
+3. Current entity state.
+
+An entity's own area takes precedence; otherwise it inherits the effective
+area of its device. Translatable states use Home Assistant's configured system
+language. States without a backend translation and numeric values remain in
+their raw form.
+
+While the menu is open, state changes update the visible rows without reopening
+the menu. `onSelect` tracks the selected row, and emitted menu events include
+the corresponding `entity_id`. Pressing OK emits an event but does not directly
+control the selected entity.
+
+## Remote-control ownership while a menu is open
+
+An interactive menu temporarily takes ownership of remote-control input:
+
+1. The integration explicitly enables IR notifications.
+2. It sends `ir 0 0 0 16` to stop normal handling of the physical IR receiver.
+3. Only cursor up, cursor down, OK, and BACK are accepted.
+4. Accepted keys from any received subsystem are reinjected on subsystem 0,
+   where Loewe defines the Dynamic Menu navigation codes.
+5. Volume, channel, power, and all other keys are discarded until the menu
+   closes.
+
+Normal IR handling is restored with `ir 0 0 0 0` when the menu closes, the
+integration unloads, the TV enters standby, or reconnect recovery runs. The
+television also disables its local front-panel keys during this temporary lock.
+The integration never changes the EEPROM-persistent `config ir` setting.
+
+## Entities
+
+| Entity | Purpose |
+| --- | --- |
+| Connection binary sensor | Reports whether the protocol session is connected. |
+| Power mode sensor | Exposes the Loewe power mode plus sub-mode, PIP, and recording attributes. |
+| OSD event entity | Emits interactive Dynamic Menu and entry-point events. |
+
+All entities belong to one Loewe SL420 device and become unavailable when the
+transport is disconnected.
 
 ## Actions
 
-- loewe_osd.show_message
-- loewe_osd.clear_message
-- loewe_osd.show_menu
-- loewe_osd.show_entity_menu
-- loewe_osd.show_dialog
-- loewe_osd.close_menu
-- loewe_osd.set_entry_point
+| Action | Purpose |
+| --- | --- |
+| `loewe_osd.show_message` | Show a non-interactive text message. |
+| `loewe_osd.clear_message` | Clear the non-interactive message. |
+| `loewe_osd.show_menu` | Open a custom list with one to ten explicit three-column rows. |
+| `loewe_osd.show_entity_menu` | Open a live menu for one to ten entities. |
+| `loewe_osd.show_dialog` | Open an interactive message dialog. |
+| `loewe_osd.close_menu` | Close and undefine the current Dynamic Menu. |
+| `loewe_osd.set_entry_point` | Define or disable the integration's managed entry point. |
 
-`loewe_osd.show_menu` requires `items` to be a list of one to ten rows. Every
-row must contain exactly three strings; one- and two-column definitions are
-rejected.
+`show_menu` deliberately accepts only rows containing exactly three strings;
+one- and two-column definitions are rejected.
 
-show_entity_menu binds up to ten entity IDs. The selected entity ID is
-included in the OSD event entity attributes, allowing an automation to react
-to onKey without the integration guessing which Home Assistant action is safe.
+```yaml
+action: loewe_osd.show_menu
+data:
+  title: Home Assistant
+  items:
+    - [Kitchen light, Kitchen, "On"]
+    - [Outside temperature, "", "8.4"]
+```
 
-The integration adds no custom automation conditions or trigger platform.
-Automations use the native OSD event entity and its event_type attribute.
-Dynamic-menu event parameters are exposed as typed attributes:
+```yaml
+action: loewe_osd.show_entity_menu
+data:
+  title: Home Assistant
+  entity_ids:
+    - light.kitchen
+    - sensor.outside_temperature
+```
 
-- `onEntry`: `entry_point_id` (`0` or `1`)
-- `onSelect`: `selected_index`
-- `onKey`: `key`
+## Event data
 
-The original protocol arguments remain available in `values` for backward
-compatibility.
+The OSD event entity supports these event types:
+
+| Event type | Typed data |
+| --- | --- |
+| `onEntry` | `entry_point_id`; `source`; shortcut events also include `ir_system`, `ir_subsystem`, and `ir_command`. |
+| `onSelect` | `selected_index`; entity menus also include `entity_id` and `selected`. |
+| `onKey` | `key`; entity menus also include `entity_id` and `selected`. |
+| `onOpen` | The menu-open notification. |
+| `onClose` | The menu-close notification. |
+
+The original protocol arguments remain available in `values`. Raw remote
+keypresses are not published as general Home Assistant events.
+
+## Reconnection and standby recovery
+
+The protocol client reconnects with exponential backoff. On each connection it
+resynchronizes at the command prompt, reads status, and restores the required
+notification subscriptions. When the main TV user interface becomes available,
+the runtime redefines the managed entry point and restores an open menu. IR
+handling is defensively re-enabled before restoration.
+
+## Troubleshooting
+
+- **Serial port not found:** Check **Settings > System > Hardware** and use the
+  exact path shown by Home Assistant. Prefer `/dev/serial/by-id/...` for USB
+  adapters when available.
+- **Permission denied:** Verify that Home Assistant OS or the Core container can
+  access the serial device.
+- **Serial port busy:** Stop the integration, add-on, console, or other process
+  that currently owns the port.
+- **Endpoint opened but no status was received:** Recheck baud rate, parity,
+  stop bits, TX/RX direction, ground, and the TV's Control Interface setting.
+- **Menu unavailable after standby:** Wait until the TV reports `tv`, `radio`,
+  or `audio`; Dynamic Menus are not available in deep standby.
+
+## Known limitations
+
+- The initial supported hardware target is the Loewe SL420 chassis.
+- Only one television/config entry is supported.
+- Only one of entry-point slot 0 or 1 is enabled by the integration at a time.
+- Dynamic Menus are unavailable in deep standby.
+- The integration does not execute Home Assistant actions when OK is pressed;
+  automations can react to the event entity instead.
+- Area assignment changes become visible when the menu is reopened or a bound
+  entity state changes.
 
 ## Removal
 
-Remove the config entry under **Settings → Devices & services → Loewe OSD**,
-then remove the repository through HACS. Removing the entry closes the serial
-or TCP session and removes its entities.
+Remove the config entry under **Settings > Devices & services > Loewe OSD**,
+then remove the repository through HACS. Unloading closes the connection,
+removes the entities, stops state listeners, and attempts to restore normal IR
+handling.
 
-## Development
+## Development and architecture
 
-The protocol tests use a simulated asynchronous TV endpoint and never access
-real hardware:
+The automated tests use a simulated asynchronous television endpoint and do
+not access physical hardware:
 
-    python -m unittest discover -s tests
+```text
+python -m unittest discover -s tests
+```
 
-No commands have been sent to a physical television during development.
+See [Architecture and verification notes](docs/architecture.md) for the module
+boundaries, protocol state machine, safety behavior, and verified environment.
+
+The automated test suite never opens a physical transport. Installing and
+running the integration does transmit the documented status, notification, OSD,
+entry-point, and transient IR-control commands to the configured television.
