@@ -1,0 +1,24 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Select connection type",
+        "data": {"transport": "Connection type"}
+      },
+      "serial": {
+        "title": "Local serial port",
+        "data": {
+          "device": "Device path",
+          "baudrate": "Baud rate",
+          "parity": "Parity",
+          "stopbits": "Stop bits"
+        }
+      },
+      "tcp": {
+        "title": "TCP serial bridge",
+        "data": {"host": "Host", "port": "TCP port"}
+      }
+    },
+    "abort": {"single_instance_allowed": "Only one Loewe TV is supported."}
+  }
+}

@@ -1,0 +1,28 @@
+show_message:
+  name: Show message
+  description: Show a text popup on the Loewe TV.
+  fields:
+    message:
+      required: true
+      selector:
+        text:
+          multiline: true
+clear_message:
+  name: Clear message
+  description: Dismiss the Loewe text popup.
+show_menu:
+  name: Show menu
+  description: Open a dynamic list menu with one to ten selectable items.
+  fields:
+    title:
+      required: true
+      selector:
+        text:
+    items:
+      required: true
+      selector:
+        text:
+          multiple: true
+close_menu:
+  name: Close menu
+  description: Close the dynamic menu and clear its definition.
