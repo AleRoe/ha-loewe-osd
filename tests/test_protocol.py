@@ -16,6 +16,7 @@ list_menu = protocol["list_menu"]
 message_dialog = protocol["message_dialog"]
 parse_notification = protocol["parse_notification"]
 parse_status = protocol["parse_status"]
+single_entry_point = protocol["single_entry_point"]
 encode = protocol["encode"]
 quoted = protocol["quoted"]
 
@@ -202,6 +203,19 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
             "dmenu status open",
         )
         self.assertEqual(entry_point(0, None), "dmenu entry 0 0")
+
+    def test_single_entry_point_disables_old_slot_before_enabling_new(self):
+        self.assertEqual(
+            single_entry_point(1, True, "Home Assistant", "States", [0, 1]),
+            (
+                "dmenu entry 0 0",
+                'dmenu entry 1 1 "Home Assistant" "States"',
+            ),
+        )
+        self.assertEqual(
+            single_entry_point(1, False, "Home Assistant", "", [0, 1]),
+            ("dmenu entry 0 0", "dmenu entry 1 0"),
+        )
 
     def test_parse_status_and_events(self):
         status = parse_status(

@@ -11,6 +11,11 @@ CONF_STOPBITS = "stopbits"
 CONF_HOST = "host"
 CONF_PORT = "port"
 CONF_AUTH_KEY = "auth_key"
+CONF_ENTRY_POINT_ENABLED = "entry_point_enabled"
+CONF_ENTRY_POINT_SLOT = "entry_point_slot"
+CONF_ENTRY_POINT_NAME = "entry_point_name"
+CONF_ENTRY_POINT_DESCRIPTION = "entry_point_description"
+CONF_ENTRY_POINT_MANAGED_SLOTS = "entry_point_managed_slots"
 
 TRANSPORT_SERIAL = "serial"
 TRANSPORT_ESPHOME = "esphome"
@@ -20,6 +25,7 @@ DEFAULT_BAUDRATE = 9600
 DEFAULT_PARITY = "N"
 DEFAULT_STOPBITS = 1
 DEFAULT_GLOBAL_CACHE_PORT = 4999
+DEFAULT_ENTRY_POINT_NAME = "Home Assistant"
 
 SIGNAL_UPDATE = f"{DOMAIN}_update"
 SIGNAL_EVENT = f"{DOMAIN}_event"

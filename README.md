@@ -11,7 +11,8 @@ SL420 chassis.
 - Native serialx ESPHome serial_proxy URLs.
 - Transparent Global Caché serial-over-TCP transport on port 4999.
 - Interactive list menus, message dialogs, simple messages, and two Loewe
-  Home Automation entry points.
+  Home Automation entry-point slots, with exactly one slot managed by the
+  integration at a time.
 - A native Home Assistant event entity for onOpen, onClose, onKey, onSelect,
   and onEntry notifications.
 - Connection and television power-mode entities.
@@ -33,6 +34,13 @@ especially section 8.4.17. No cloud service is used.
 The config flow synchronizes with the Loewe prompt, performs only a read-only
 status query, and enables status notifications. It does not open a menu or
 change TV state.
+
+After setup, open the integration and choose **Configure** to enable its one
+Home Automation entry point. Select slot 0 or 1 and set its name and optional
+description. The choice is persisted across Home Assistant restarts and is
+restored when the TV returns from standby. Changing slots disables the old
+slot if it was previously managed by this integration; a slot never selected
+here is left untouched.
 
 ### Local or USB serial
 

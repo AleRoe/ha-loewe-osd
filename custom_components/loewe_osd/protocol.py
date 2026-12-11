@@ -150,6 +150,28 @@ def entry_point(entry_id: int, name: str | None, description: str = "") -> str:
     return command
 
 
+def single_entry_point(
+    entry_id: int,
+    enabled: bool,
+    name: str,
+    description: str,
+    managed_entry_ids: Sequence[int],
+) -> tuple[str, ...]:
+    """Build commands for one enabled slot and any stale managed slots."""
+    managed = set(managed_entry_ids)
+    managed.add(entry_id)
+    if any(value not in (0, 1) for value in managed):
+        raise ValueError("A Loewe entry point ID must be 0 or 1")
+    commands = [
+        entry_point(value, None)
+        for value in sorted(managed)
+        if not enabled or value != entry_id
+    ]
+    if enabled:
+        commands.append(entry_point(entry_id, name, description))
+    return tuple(commands)
+
+
 class LoeweConnection:
     """Maintain a Loewe session over any asynchronous byte stream."""
 

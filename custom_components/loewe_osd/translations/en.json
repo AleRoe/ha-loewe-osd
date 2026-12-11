@@ -42,6 +42,26 @@
       "single_instance_allowed": "Only one Loewe TV is supported in this initial release."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Home Automation entry point",
+        "description": "Configure the integration's single entry point. Choosing another slot disables the slot previously managed by this integration.",
+        "data": {
+          "entry_point_enabled": "Enabled",
+          "entry_point_slot": "Slot",
+          "entry_point_name": "Name",
+          "entry_point_description": "Description"
+        },
+        "data_description": {
+          "entry_point_enabled": "Show this entry point in the television's Home Automation menu.",
+          "entry_point_slot": "Use Loewe entry point 0 or 1.",
+          "entry_point_name": "Label shown in the Home Automation menu.",
+          "entry_point_description": "Optional secondary text shown by the television."
+        }
+      }
+    }
+  },
   "entity": {
     "binary_sensor": {
       "connection": {"name": "Connection"}

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
@@ -14,6 +16,20 @@ from .runtime import LoeweRuntime
 from .transport import transport_from_config
 
 type LoeweConfigEntry = ConfigEntry[LoeweRuntime]
+
+_LOGGER = logging.getLogger(__name__)
+
+
+async def _async_options_updated(
+    _hass: HomeAssistant, entry: LoeweConfigEntry
+) -> None:
+    """Apply entry-point option changes without reloading the serial session."""
+    try:
+        await entry.runtime_data.apply_entry_point_options(entry.options)
+    except (OSError, TimeoutError, ProtocolError) as err:
+        # Persisted desired commands remain in runtime state and are retried
+        # after the next status transition or reconnect.
+        _LOGGER.warning("Could not apply Loewe entry-point options: %s", err)
 
 
 def _runtime(hass: HomeAssistant) -> LoeweRuntime:
@@ -115,6 +131,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LoeweConfigEntry) -> Non
             translation_key="cannot_connect",
         ) from err
     entry.runtime_data = runtime
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
 

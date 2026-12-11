@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 import logging
 
@@ -12,17 +12,26 @@ from homeassistant.core import Event, EventStateChangedData, HomeAssistant, call
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event
 
-from .const import SIGNAL_EVENT, SIGNAL_UPDATE
+from .const import (
+    CONF_ENTRY_POINT_DESCRIPTION,
+    CONF_ENTRY_POINT_ENABLED,
+    CONF_ENTRY_POINT_MANAGED_SLOTS,
+    CONF_ENTRY_POINT_NAME,
+    CONF_ENTRY_POINT_SLOT,
+    DEFAULT_ENTRY_POINT_NAME,
+    SIGNAL_EVENT,
+    SIGNAL_UPDATE,
+)
 from .protocol import (
     LoeweConnection,
     LoeweNotification,
     LoeweStatus,
-    entry_point,
     list_menu,
     message_dialog,
     parse_status,
     ProtocolError,
     quoted,
+    single_entry_point,
 )
 from .transport import StreamTransport
 
@@ -43,12 +52,13 @@ class LoeweRuntime:
     bound_entity_ids: tuple[str, ...] = field(default=(), init=False)
     _menu_commands: tuple[str, ...] | None = field(default=None, init=False)
     _menu_title: str = field(default="Home Assistant", init=False)
-    _entry_points: dict[int, str] = field(default_factory=dict, init=False)
+    _entry_point_commands: tuple[str, ...] = field(default=(), init=False)
     _remove_state_listener: Callable[[], None] | None = field(default=None, init=False)
     _restore_task: asyncio.Task[None] | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
         """Create the transport-independent protocol session."""
+        self._entry_point_commands = _entry_point_commands(self.entry.options)
         self.client = LoeweConnection(
             self.transport.open, self._on_notification, self._on_connection
         )
@@ -136,13 +146,41 @@ class LoeweRuntime:
     async def set_entry_point(
         self, entry_id: int, name: str | None, description: str = ""
     ) -> None:
-        """Define or disable a persistent desired entry point."""
-        command = entry_point(entry_id, name, description)
-        if name is None:
-            self._entry_points.pop(entry_id, None)
-        else:
-            self._entry_points[entry_id] = command
-        await self.client.execute(command)
+        """Persist and apply the integration's single desired entry point."""
+        managed_slots = _managed_slots(self.entry.options)
+        managed_slots.add(entry_id)
+        options = {
+            **self.entry.options,
+            CONF_ENTRY_POINT_ENABLED: name is not None,
+            CONF_ENTRY_POINT_SLOT: entry_id,
+            CONF_ENTRY_POINT_NAME: name or self.entry.options.get(
+                CONF_ENTRY_POINT_NAME, DEFAULT_ENTRY_POINT_NAME
+            ),
+            CONF_ENTRY_POINT_DESCRIPTION: description,
+            CONF_ENTRY_POINT_MANAGED_SLOTS: sorted(managed_slots),
+        }
+        await self.apply_entry_point_options(options, retain_on_error=False)
+        self.hass.config_entries.async_update_entry(self.entry, options=options)
+
+    async def apply_entry_point_options(
+        self,
+        options: Mapping[str, object],
+        *,
+        retain_on_error: bool = True,
+    ) -> None:
+        """Apply persisted options now, or defer them until OSD is available."""
+        commands = _entry_point_commands(options)
+        if commands == self._entry_point_commands:
+            return
+        previous_commands = self._entry_point_commands
+        self._entry_point_commands = commands
+        if self.connected and self.status is not None and self.status.osd_available:
+            try:
+                await self.client.execute(*commands)
+            except (OSError, TimeoutError, ProtocolError):
+                if not retain_on_error:
+                    self._entry_point_commands = previous_commands
+                raise
 
     @callback
     def _on_entity_state(self, _event: Event[EventStateChangedData]) -> None:
@@ -197,11 +235,37 @@ class LoeweRuntime:
     async def _restore_osd(self) -> None:
         """Restore entry points and the last open menu after standby."""
         try:
-            if self._entry_points:
-                await self.client.execute(*self._entry_points.values())
+            if self._entry_point_commands:
+                await self.client.execute(*self._entry_point_commands)
             if self.bound_entity_ids:
                 await self._refresh_entity_menu(open_menu=True)
             elif self._menu_commands is not None:
                 await self.client.execute(*self._menu_commands)
         except (OSError, TimeoutError, ProtocolError) as err:
             _LOGGER.debug("Loewe OSD restoration deferred: %s", err)
+
+
+def _managed_slots(options: Mapping[str, object]) -> set[int]:
+    """Return only valid entry-point slots previously managed by this integration."""
+    values = options.get(CONF_ENTRY_POINT_MANAGED_SLOTS, [])
+    if not isinstance(values, (list, tuple, set)):
+        return set()
+    return {int(value) for value in values if str(value) in {"0", "1"}}
+
+
+def _entry_point_commands(options: Mapping[str, object]) -> tuple[str, ...]:
+    """Build commands for exactly one configured entry point."""
+    if CONF_ENTRY_POINT_SLOT not in options:
+        return ()
+    slot = int(options[CONF_ENTRY_POINT_SLOT])
+    if slot not in (0, 1):
+        return ()
+    managed_slots = _managed_slots(options)
+    managed_slots.add(slot)
+    return single_entry_point(
+        slot,
+        bool(options.get(CONF_ENTRY_POINT_ENABLED, False)),
+        str(options.get(CONF_ENTRY_POINT_NAME, DEFAULT_ENTRY_POINT_NAME)),
+        str(options.get(CONF_ENTRY_POINT_DESCRIPTION, "")),
+        sorted(managed_slots),
+    )

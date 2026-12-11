@@ -53,9 +53,10 @@ class MetadataTest(unittest.TestCase):
         self.assertEqual(
             strings["config"]["error"], translations["config"]["error"]
         )
+        self.assertEqual(strings["options"], translations["options"])
 
-    def test_serial_parity_and_stopbits_use_dropdowns(self):
-        """Keep compact dropdowns for the two short serial option lists."""
+    def test_short_choice_lists_use_dropdowns(self):
+        """Keep compact dropdowns for serial framing and entry-point slot."""
         tree = ast.parse((COMPONENT / "config_flow.py").read_text(encoding="utf-8"))
         selector_configs = [
             node
@@ -64,7 +65,7 @@ class MetadataTest(unittest.TestCase):
             and isinstance(node.func, ast.Name)
             and node.func.id == "SelectSelectorConfig"
         ]
-        self.assertEqual(len(selector_configs), 2)
+        self.assertEqual(len(selector_configs), 3)
         for config in selector_configs:
             mode = next(
                 keyword.value for keyword in config.keywords if keyword.arg == "mode"

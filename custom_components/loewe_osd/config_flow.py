@@ -9,7 +9,8 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant import config_entries
-from homeassistant.config_entries import ConfigFlowResult
+from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlow
+from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.selector import (
     SelectSelector,
@@ -21,12 +22,18 @@ from .const import (
     CONF_AUTH_KEY,
     CONF_BAUDRATE,
     CONF_DEVICE,
+    CONF_ENTRY_POINT_DESCRIPTION,
+    CONF_ENTRY_POINT_ENABLED,
+    CONF_ENTRY_POINT_MANAGED_SLOTS,
+    CONF_ENTRY_POINT_NAME,
+    CONF_ENTRY_POINT_SLOT,
     CONF_HOST,
     CONF_PARITY,
     CONF_PORT,
     CONF_STOPBITS,
     CONF_TRANSPORT,
     DEFAULT_BAUDRATE,
+    DEFAULT_ENTRY_POINT_NAME,
     DEFAULT_GLOBAL_CACHE_PORT,
     DEFAULT_PARITY,
     DEFAULT_STOPBITS,
@@ -63,6 +70,12 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     """Configure one Loewe television endpoint."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> LoeweOptionsFlow:
+        """Create the entry-point options flow."""
+        return LoeweOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -188,3 +201,64 @@ def _connection_error_key(transport_name: str, err: BaseException) -> str:
     if isinstance(err, OSError) and err.errno in {errno.EBUSY, errno.EAGAIN}:
         return "serial_port_busy"
     return "cannot_connect"
+
+
+class LoeweOptionsFlow(OptionsFlow):
+    """Configure the integration's single Loewe OSD entry point."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Configure entry-point slot, label, and enabled state."""
+        current = self.config_entry.options
+        if user_input is not None:
+            slot = int(user_input[CONF_ENTRY_POINT_SLOT])
+            managed_slots = {
+                int(value)
+                for value in current.get(CONF_ENTRY_POINT_MANAGED_SLOTS, [])
+                if int(value) in (0, 1)
+            }
+            managed_slots.add(slot)
+            return self.async_create_entry(
+                data={
+                    **current,
+                    CONF_ENTRY_POINT_ENABLED: user_input[CONF_ENTRY_POINT_ENABLED],
+                    CONF_ENTRY_POINT_SLOT: slot,
+                    CONF_ENTRY_POINT_NAME: user_input[CONF_ENTRY_POINT_NAME],
+                    CONF_ENTRY_POINT_DESCRIPTION: user_input[
+                        CONF_ENTRY_POINT_DESCRIPTION
+                    ],
+                    CONF_ENTRY_POINT_MANAGED_SLOTS: sorted(managed_slots),
+                }
+            )
+
+        return self.async_show_form(
+            step_id="init",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_ENTRY_POINT_ENABLED,
+                        default=current.get(CONF_ENTRY_POINT_ENABLED, False),
+                    ): cv.boolean,
+                    vol.Required(
+                        CONF_ENTRY_POINT_SLOT,
+                        default=str(current.get(CONF_ENTRY_POINT_SLOT, 0)),
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=["0", "1"],
+                            mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
+                    vol.Required(
+                        CONF_ENTRY_POINT_NAME,
+                        default=current.get(
+                            CONF_ENTRY_POINT_NAME, DEFAULT_ENTRY_POINT_NAME
+                        ),
+                    ): vol.All(cv.string, vol.Length(min=1)),
+                    vol.Optional(
+                        CONF_ENTRY_POINT_DESCRIPTION,
+                        default=current.get(CONF_ENTRY_POINT_DESCRIPTION, ""),
+                    ): cv.string,
+                }
+            ),
+        )
