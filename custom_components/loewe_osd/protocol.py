@@ -10,6 +10,7 @@ from dataclasses import dataclass
 MAX_COMMAND_BYTES = 255
 MAX_RESPONSE_BYTES = 256
 DEFAULT_TIMEOUT = 5.0
+WAKEUP_TIMEOUT = 15.0
 
 OpenStream = Callable[[], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]]
 
@@ -191,7 +192,11 @@ class LoeweConnection:
         if self._runner is None:
             self._first_attempt = asyncio.get_running_loop().create_future()
             self._runner = asyncio.create_task(self._run(), name="loewe-osd-session")
-        async with asyncio.timeout(self._timeout):
+        # Bootstrap sends both the immediate ``status`` command and the
+        # wake-up ``notify`` command.  The latter may wait for the television's
+        # main controller to boot, so it must not share one command timeout.
+        startup_timeout = self._timeout + max(self._timeout, WAKEUP_TIMEOUT)
+        async with asyncio.timeout(startup_timeout):
             if self._first_attempt is not None:
                 await asyncio.shield(self._first_attempt)
             else:
@@ -223,7 +228,10 @@ class LoeweConnection:
                         line.lower().startswith("status ") for line in status_lines
                     ):
                         raise ProtocolError("The endpoint did not return a Loewe status")
-                    await self._exchange(encode("notify 1 status ir"))
+                    await self._exchange(
+                        encode("notify 1 status ir"),
+                        timeout=max(self._timeout, WAKEUP_TIMEOUT),
+                    )
                 self._connected.set()
                 self._on_connection(True)
                 if self._first_attempt is not None and not self._first_attempt.done():
@@ -245,7 +253,9 @@ class LoeweConnection:
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, self._reconnect_max)
 
-    async def _exchange(self, payload: bytes) -> list[str]:
+    async def _exchange(
+        self, payload: bytes, *, timeout: float | None = None
+    ) -> list[str]:
         if (
             self._reader_task is None
             or self._reader_task.done()
@@ -258,8 +268,14 @@ class LoeweConnection:
             # One write is required for Global Cache multi-client packet integrity.
             self._writer.write(payload)
             await self._writer.drain()
-            async with asyncio.timeout(self._timeout):
-                lines = await reply
+            try:
+                async with asyncio.timeout(timeout or self._timeout):
+                    lines = await reply
+            except TimeoutError as err:
+                command = payload.rstrip(b"\r").decode("ascii", errors="replace")
+                raise ProtocolError(
+                    f"Timed out waiting for a reply to '{command}'"
+                ) from err
         finally:
             self._reply = None
             self._command = None

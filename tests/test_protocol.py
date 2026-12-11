@@ -25,6 +25,7 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.commands = []
         self.events = asyncio.Queue()
         self.connection_states = []
+        self.notify_delay = 0
         self.server = await asyncio.start_server(self.fake_tv, "127.0.0.1", 0)
         self.addAsyncCleanup(self.server.wait_closed)
         self.addCleanup(self.server.close)
@@ -46,6 +47,8 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
                 self.commands.append(command)
                 match command:
                     case "status" | "notify 1 status ir":
+                        if command == "notify 1 status ir":
+                            await asyncio.sleep(self.notify_delay)
                         writer.write(b"status tv off pipoff recoff\r\n>")
                     case "version":
                         writer.write(b"version V4.1.1\r\n>")
@@ -115,6 +118,12 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(connection.close)
         with self.assertRaisesRegex(FileNotFoundError, "/dev/ttyUSB0"):
             await connection.start()
+
+    async def test_bootstrap_allows_slow_wakeup_reply(self):
+        self.notify_delay = 1.1
+        await self.connection.start()
+        self.assertTrue(self.connection.connected)
+        self.assertEqual(self.commands[:2], ["status", "notify 1 status ir"])
 
     async def test_validate_entire_batch_before_writing(self):
         with self.assertRaises(ValueError):
