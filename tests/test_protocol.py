@@ -28,6 +28,7 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.prompt_delay = 0
         self.send_prompt = True
         self.notify_delay = 0
+        self.status_reply = b"status tv off pipoff recoff\r\n>"
         self.server = await asyncio.start_server(self.fake_tv, "127.0.0.1", 0)
         self.addAsyncCleanup(self.server.wait_closed)
         self.addCleanup(self.server.close)
@@ -53,9 +54,12 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
                         if not self.send_prompt:
                             continue
                         writer.write(b">")
-                    case "status" | "notify 1 status":
-                        if command == "notify 1 status":
-                            await asyncio.sleep(self.notify_delay)
+                    case "status":
+                        if self.status_reply is None:
+                            continue
+                        writer.write(self.status_reply)
+                    case "notify 1 status":
+                        await asyncio.sleep(self.notify_delay)
                         writer.write(b"status tv off pipoff recoff\r\n>")
                     case "version":
                         writer.write(b"version V4.1.1\r\n>")
@@ -114,6 +118,22 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         ):
             await self.connection.start()
         self.assertEqual(self.commands, [""])
+
+    async def test_status_timeout_reports_no_received_bytes(self):
+        self.status_reply = None
+        with self.assertRaisesRegex(
+            ProtocolError,
+            "Timed out waiting for a reply to 'status'; no bytes were received",
+        ):
+            await self.connection.start()
+
+    async def test_status_timeout_reports_partial_raw_response(self):
+        self.status_reply = b"status tv"
+        with self.assertRaisesRegex(
+            ProtocolError,
+            r"received 9 byte\(s\).*hex=\[73 74 61 74 75 73 20 74 76\]",
+        ):
+            await self.connection.start()
 
     async def test_rejection_and_disconnect_reconnect(self):
         await self.connection.start()

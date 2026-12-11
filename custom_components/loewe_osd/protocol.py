@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 MAX_COMMAND_BYTES = 255
 MAX_RESPONSE_BYTES = 256
+MAX_DIAGNOSTIC_BYTES = 256
 DEFAULT_TIMEOUT = 5.0
 WAKEUP_TIMEOUT = 15.0
 
@@ -174,6 +175,8 @@ class LoeweConnection:
         self._writer: asyncio.StreamWriter | None = None
         self._reply: asyncio.Future[list[str]] | None = None
         self._command: bytes | None = None
+        self._response_bytes = bytearray()
+        self._response_byte_count = 0
         self._connected = asyncio.Event()
         self._first_attempt: asyncio.Future[None] | None = None
         self._closed = False
@@ -272,6 +275,8 @@ class LoeweConnection:
             raise ProtocolError("The Loewe stream is not connected")
         reply = self._reply = asyncio.get_running_loop().create_future()
         self._command = payload
+        self._response_bytes.clear()
+        self._response_byte_count = 0
         try:
             # One write is required for Global Cache multi-client packet integrity.
             self._writer.write(payload)
@@ -287,13 +292,36 @@ class LoeweConnection:
                         "ascii", errors="replace"
                     )
                     message = f"Timed out waiting for a reply to '{command}'"
-                raise ProtocolError(message) from err
+                raise ProtocolError(
+                    f"{message}; {self._response_diagnostic()}"
+                ) from err
         finally:
             self._reply = None
             self._command = None
+            self._response_bytes.clear()
+            self._response_byte_count = 0
         if "?" in lines:
             raise ProtocolError("The TV rejected the command")
         return lines
+
+    def _response_diagnostic(self) -> str:
+        """Describe bounded raw input received for the pending command."""
+        if self._response_byte_count == 0:
+            return "no bytes were received"
+        raw = bytes(self._response_bytes)
+        hexadecimal = raw.hex(" ")
+        printable = "".join(
+            chr(byte) if 32 <= byte <= 126 else "." for byte in raw
+        )
+        truncated = (
+            f", first {len(raw)} shown"
+            if self._response_byte_count > len(raw)
+            else ""
+        )
+        return (
+            f"received {self._response_byte_count} byte(s) before timeout"
+            f"{truncated}: hex=[{hexadecimal}], ascii={printable!r}"
+        )
 
     async def _read(self, reader: asyncio.StreamReader) -> None:
         line = bytearray()
@@ -303,6 +331,10 @@ class LoeweConnection:
         try:
             while chunk := await reader.read(1024):
                 for byte in chunk:
+                    if self._reply is not None and not self._reply.done():
+                        self._response_byte_count += 1
+                        if len(self._response_bytes) < MAX_DIAGNOSTIC_BYTES:
+                            self._response_bytes.append(byte)
                     if byte == ord(">") and not line:
                         expected = {
                             b"dmenu status open\r": "onOpen",
