@@ -16,7 +16,7 @@ SL420 chassis.
 - A native Home Assistant event entity for onOpen, onClose, onKey, onSelect,
   and onEntry notifications.
 - Connection and television power-mode entities.
-- Entity-bound two-column menus that update visible Home Assistant states.
+- Entity-bound three-column menus that update visible Home Assistant states.
 - Serialized command batches, continuous bidirectional reading, exponential
   reconnect, prompt synchronization, and restoration of desired entry
   points/menu after standby.
@@ -52,7 +52,7 @@ telegrams are ignored. Native menu selection uses `source: loewe_menu`.
 
 The same options screen can define an automatic OSD menu with one to ten Home
 Assistant entities. Activating the configured television entry point or its
-remote shortcut opens a two-column menu containing each entity's friendly name
+remote shortcut opens a three-column menu containing each entity's friendly name
 and live state. Closing the menu stops its state listener. The OK key continues
 to emit an event only; this initial version does not control the selected entity.
 While a dynamic menu is open, the integration temporarily disables direct
@@ -61,7 +61,9 @@ only cursor up/down, OK, and BACK through the control interface. Normal remote
 handling is restored when the menu closes, during unload, and before reconnect
 recovery. Loewe also suppresses the television's local front keys while this
 temporary receiver lock is active. The EEPROM-persistent `config ir` setting is
-intentionally not changed.
+intentionally not changed. The received IR subsystem is preserved rather than
+filtered, so menu navigation also works when the television uses another input
+channel's subsystem.
 
 ### Local or USB serial
 

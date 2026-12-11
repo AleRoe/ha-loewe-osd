@@ -211,11 +211,18 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
             encode("x" * 256)
 
     def test_menu_variants(self):
+        single_column_menu = list_menu("Home", ["First", "Second"])
+        self.assertIn("cols 3", single_column_menu[0])
+        self.assertEqual(
+            single_column_menu[2], 'dmenu content item 0 "First" "" ""'
+        )
+
         menu = list_menu(
             "States", [("Kitchen", "on"), ("Hall", "off")], selected=1
         )
-        self.assertIn("cols 2", menu[0])
+        self.assertIn("cols 3", menu[0])
         self.assertIn("selected 1", menu[0])
+        self.assertEqual(menu[2], 'dmenu content item 0 "Kitchen" "on" ""')
         self.assertEqual(menu[-1], "dmenu status open")
         self.assertEqual(
             message_dialog("Alert", "Door", ok_label="Open")[-1],
@@ -317,8 +324,12 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(
             menu_ir_passthrough(parse_ir(parse_notification("ir 0 0 21 3")))
         )
+        self.assertEqual(
+            menu_ir_passthrough(parse_ir(parse_notification("ir 0 27 32 19"))),
+            "ir 0 27 32 3",
+        )
         self.assertIsNone(
-            menu_ir_passthrough(parse_ir(parse_notification("ir 0 27 32 3")))
+            menu_ir_passthrough(parse_ir(parse_notification("ir 1 27 32 19")))
         )
 
 

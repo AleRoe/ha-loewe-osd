@@ -143,7 +143,7 @@ class LoeweRuntime:
         *,
         configured: bool = False,
     ) -> None:
-        """Open a two-column menu and keep its entity states synchronized."""
+        """Open a three-column menu and keep its entity states synchronized."""
         if self._remove_state_listener is not None:
             self._remove_state_listener()
         self.bound_entity_ids = tuple(entity_ids)

@@ -182,11 +182,9 @@ def parse_ir(notification: LoeweNotification) -> LoeweIrEvent:
 
 def menu_ir_passthrough(event: LoeweIrEvent) -> str | None:
     """Return a simulated IR command for keys used by the current menu."""
-    if (
-        event.system != 0
-        or event.subsystem != 0
-        or event.command not in MENU_IR_COMMANDS
-    ):
+    # The TV reports different subsystems for different active input channels.
+    # Preserve that value so navigation is not tied to subsystem 0.
+    if event.system != 0 or event.command not in MENU_IR_COMMANDS:
         return None
     # Physical IR notifications can carry bit 4 to indicate that the receiver
     # is disabled. It must not be sent back as part of the simulated key event.
@@ -255,13 +253,15 @@ def list_menu(
     selected: int = 0,
     ok_label: str = "Select",
 ) -> tuple[str, ...]:
-    """Build a selectable list menu with one to three columns."""
+    """Build a selectable list menu padded to three columns."""
     rows = tuple((item,) if isinstance(item, str) else tuple(item) for item in items)
     if not 1 <= len(rows) <= 10:
         raise ValueError("A list menu requires 1-10 items")
     columns = len(rows[0])
     if not 1 <= columns <= 3 or any(len(row) != columns for row in rows):
         raise ValueError("All menu rows must contain the same 1-3 columns")
+    rows = tuple(row + ("",) * (3 - columns) for row in rows)
+    columns = 3
     if not 0 <= selected < len(rows):
         raise ValueError("The selected menu row is out of range")
 
