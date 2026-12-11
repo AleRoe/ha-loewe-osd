@@ -79,6 +79,18 @@ class MetadataTest(unittest.TestCase):
         self.assertIn('"label": key.name', config_flow_text)
         self.assertIn("if key.subsystem == 0", config_flow_text)
 
+    def test_automatic_menu_uses_native_entity_selector(self):
+        """Configure the automatic menu with a native multi-entity selector."""
+        config_flow_text = (COMPONENT / "config_flow.py").read_text(
+            encoding="utf-8"
+        )
+        runtime_text = (COMPONENT / "runtime.py").read_text(encoding="utf-8")
+        self.assertIn("EntitySelectorConfig(multiple=True)", config_flow_text)
+        self.assertIn("len(menu_entity_ids) > 10", config_flow_text)
+        self.assertIn('notification.kind == "onEntry"', runtime_text)
+        self.assertIn("self._async_open_configured_menu()", runtime_text)
+        self.assertIn('notification.kind == "onClose"', runtime_text)
+
     def test_state_writing_dispatcher_handlers_are_callbacks(self):
         """Prevent dispatcher handlers from running in executor threads."""
         for filename in ("entity.py", "event.py"):

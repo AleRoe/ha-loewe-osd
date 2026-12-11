@@ -23,13 +23,13 @@ _LOGGER = logging.getLogger(__name__)
 async def _async_options_updated(
     _hass: HomeAssistant, entry: LoeweConfigEntry
 ) -> None:
-    """Apply entry-point option changes without reloading the serial session."""
+    """Apply option changes without reloading the serial session."""
     try:
-        await entry.runtime_data.apply_entry_point_options(entry.options)
+        await entry.runtime_data.apply_options(entry.options)
     except (OSError, TimeoutError, ProtocolError) as err:
         # Persisted desired commands remain in runtime state and are retried
         # after the next status transition or reconnect.
-        _LOGGER.warning("Could not apply Loewe entry-point options: %s", err)
+        _LOGGER.warning("Could not apply Loewe OSD options: %s", err)
 
 
 def _runtime(hass: HomeAssistant) -> LoeweRuntime:

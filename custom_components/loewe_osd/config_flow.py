@@ -13,6 +13,8 @@ from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsF
 from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
@@ -29,6 +31,9 @@ from .const import (
     CONF_ENTRY_POINT_REMOTE_KEY,
     CONF_ENTRY_POINT_SLOT,
     CONF_HOST,
+    CONF_MENU_ENABLED,
+    CONF_MENU_ENTITY_IDS,
+    CONF_MENU_TITLE,
     CONF_PARITY,
     CONF_PORT,
     CONF_STOPBITS,
@@ -36,6 +41,7 @@ from .const import (
     DEFAULT_BAUDRATE,
     DEFAULT_ENTRY_POINT_NAME,
     DEFAULT_GLOBAL_CACHE_PORT,
+    DEFAULT_MENU_TITLE,
     DEFAULT_PARITY,
     DEFAULT_STOPBITS,
     DOMAIN,
@@ -205,14 +211,22 @@ def _connection_error_key(transport_name: str, err: BaseException) -> str:
 
 
 class LoeweOptionsFlow(OptionsFlow):
-    """Configure the integration's single Loewe OSD entry point."""
+    """Configure the integration's entry point and automatic OSD menu."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Configure entry-point slot, label, and enabled state."""
+        """Configure the entry point, remote shortcut, and automatic menu."""
         current = self.config_entry.options
+        errors: dict[str, str] = {}
         if user_input is not None:
+            menu_entity_ids = list(user_input[CONF_MENU_ENTITY_IDS])
+            if user_input[CONF_MENU_ENABLED] and not menu_entity_ids:
+                errors[CONF_MENU_ENTITY_IDS] = "menu_entities_required"
+            elif len(menu_entity_ids) > 10:
+                errors[CONF_MENU_ENTITY_IDS] = "too_many_menu_entities"
+
+        if user_input is not None and not errors:
             slot = int(user_input[CONF_ENTRY_POINT_SLOT])
             managed_slots = {
                 int(value)
@@ -233,8 +247,13 @@ class LoeweOptionsFlow(OptionsFlow):
                     CONF_ENTRY_POINT_REMOTE_KEY: user_input[
                         CONF_ENTRY_POINT_REMOTE_KEY
                     ],
+                    CONF_MENU_ENABLED: user_input[CONF_MENU_ENABLED],
+                    CONF_MENU_TITLE: user_input[CONF_MENU_TITLE],
+                    CONF_MENU_ENTITY_IDS: menu_entity_ids,
                 }
             )
+
+        defaults = {**current, **(user_input or {})}
 
         return self.async_show_form(
             step_id="init",
@@ -242,11 +261,11 @@ class LoeweOptionsFlow(OptionsFlow):
                 {
                     vol.Required(
                         CONF_ENTRY_POINT_ENABLED,
-                        default=current.get(CONF_ENTRY_POINT_ENABLED, False),
+                        default=defaults.get(CONF_ENTRY_POINT_ENABLED, False),
                     ): cv.boolean,
                     vol.Required(
                         CONF_ENTRY_POINT_SLOT,
-                        default=str(current.get(CONF_ENTRY_POINT_SLOT, 0)),
+                        default=str(defaults.get(CONF_ENTRY_POINT_SLOT, 0)),
                     ): SelectSelector(
                         SelectSelectorConfig(
                             options=["0", "1"],
@@ -255,17 +274,17 @@ class LoeweOptionsFlow(OptionsFlow):
                     ),
                     vol.Required(
                         CONF_ENTRY_POINT_NAME,
-                        default=current.get(
+                        default=defaults.get(
                             CONF_ENTRY_POINT_NAME, DEFAULT_ENTRY_POINT_NAME
                         ),
                     ): vol.All(cv.string, vol.Length(min=1)),
                     vol.Optional(
                         CONF_ENTRY_POINT_DESCRIPTION,
-                        default=current.get(CONF_ENTRY_POINT_DESCRIPTION, ""),
+                        default=defaults.get(CONF_ENTRY_POINT_DESCRIPTION, ""),
                     ): cv.string,
                     vol.Optional(
                         CONF_ENTRY_POINT_REMOTE_KEY,
-                        default=current.get(CONF_ENTRY_POINT_REMOTE_KEY, ""),
+                        default=defaults.get(CONF_ENTRY_POINT_REMOTE_KEY, ""),
                     ): SelectSelector(
                         SelectSelectorConfig(
                             options=[
@@ -279,6 +298,19 @@ class LoeweOptionsFlow(OptionsFlow):
                             mode=SelectSelectorMode.DROPDOWN,
                         )
                     ),
+                    vol.Required(
+                        CONF_MENU_ENABLED,
+                        default=defaults.get(CONF_MENU_ENABLED, False),
+                    ): cv.boolean,
+                    vol.Required(
+                        CONF_MENU_TITLE,
+                        default=defaults.get(CONF_MENU_TITLE, DEFAULT_MENU_TITLE),
+                    ): vol.All(cv.string, vol.Length(min=1)),
+                    vol.Optional(
+                        CONF_MENU_ENTITY_IDS,
+                        default=defaults.get(CONF_MENU_ENTITY_IDS, []),
+                    ): EntitySelector(EntitySelectorConfig(multiple=True)),
                 }
             ),
+            errors=errors,
         )

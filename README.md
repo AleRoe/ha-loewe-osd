@@ -50,6 +50,12 @@ telegram with the matching control code emits the same `onEntry` event and
 subsystem is intentionally not part of the match. Repeats and release
 telegrams are ignored. Native menu selection uses `source: loewe_menu`.
 
+The same options screen can define an automatic OSD menu with one to ten Home
+Assistant entities. Activating the configured television entry point or its
+remote shortcut opens a two-column menu containing each entity's friendly name
+and live state. Closing the menu stops its state listener. The OK key continues
+to emit an event only; this initial version does not control the selected entity.
+
 ### Local or USB serial
 
 The Loewe defaults are 9600 baud, 8 data bits, no parity, and one stop bit.

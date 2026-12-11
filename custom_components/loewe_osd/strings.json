@@ -52,16 +52,26 @@
           "entry_point_slot": "Slot",
           "entry_point_name": "Name",
           "entry_point_description": "Description",
-          "entry_point_remote_key": "Remote-Key"
+          "entry_point_remote_key": "Remote-Key",
+          "menu_enabled": "Automatic OSD menu",
+          "menu_title": "Menu title",
+          "menu_entity_ids": "Menu entities"
         },
         "data_description": {
           "entry_point_enabled": "Show this entry point in the television's Home Automation menu.",
           "entry_point_slot": "Use Loewe entry point 0 or 1.",
           "entry_point_name": "Label shown in the Home Automation menu.",
           "entry_point_description": "Optional secondary text shown by the television.",
-          "entry_point_remote_key": "Optional key to activate menu"
+          "entry_point_remote_key": "Optional key to activate menu",
+          "menu_enabled": "Open the configured entity menu when the entry point or remote key is activated.",
+          "menu_title": "Title displayed at the top of the television menu.",
+          "menu_entity_ids": "Select one to ten entities. Their names and live states are shown in two columns."
         }
       }
+    },
+    "error": {
+      "menu_entities_required": "Select at least one entity when the automatic OSD menu is enabled.",
+      "too_many_menu_entities": "Select no more than ten entities."
     }
   },
   "entity": {

@@ -19,7 +19,11 @@ from .const import (
     CONF_ENTRY_POINT_NAME,
     CONF_ENTRY_POINT_REMOTE_KEY,
     CONF_ENTRY_POINT_SLOT,
+    CONF_MENU_ENABLED,
+    CONF_MENU_ENTITY_IDS,
+    CONF_MENU_TITLE,
     DEFAULT_ENTRY_POINT_NAME,
+    DEFAULT_MENU_TITLE,
     SIGNAL_EVENT,
     SIGNAL_UPDATE,
 )
@@ -60,6 +64,10 @@ class LoeweRuntime:
     _entry_point_commands: tuple[str, ...] = field(default=(), init=False)
     _entry_point_id: int = field(default=0, init=False)
     _remote_key: str = field(default="", init=False)
+    _configured_menu_enabled: bool = field(default=False, init=False)
+    _configured_menu_title: str = field(default=DEFAULT_MENU_TITLE, init=False)
+    _configured_menu_entity_ids: tuple[str, ...] = field(default=(), init=False)
+    _configured_menu_active: bool = field(default=False, init=False)
     _remove_state_listener: Callable[[], None] | None = field(default=None, init=False)
     _restore_task: asyncio.Task[None] | None = field(default=None, init=False)
 
@@ -68,6 +76,7 @@ class LoeweRuntime:
         self._entry_point_commands = _entry_point_commands(self.entry.options)
         self._entry_point_id = _entry_point_id(self.entry.options)
         self._remote_key = _remote_key(self.entry.options)
+        self._set_menu_options(self.entry.options)
         self.client = LoeweConnection(
             self.transport.open,
             self._on_notification,
@@ -90,6 +99,8 @@ class LoeweRuntime:
 
     async def show_message(self, message: str) -> None:
         """Show a simple, non-interactive message."""
+        self._clear_entity_binding()
+        self._configured_menu_active = False
         self._menu_commands = None
         await self.client.execute(f"msg {quoted(message)}")
 
@@ -102,16 +113,24 @@ class LoeweRuntime:
     ) -> None:
         """Open and remember a list menu for standby restoration."""
         self._clear_entity_binding()
+        self._configured_menu_active = False
         self.selected = 0
         self._menu_title = title
         self._menu_commands = list_menu(title, items)
         await self.client.execute(*self._menu_commands)
 
-    async def show_entity_menu(self, title: str, entity_ids: Sequence[str]) -> None:
+    async def show_entity_menu(
+        self,
+        title: str,
+        entity_ids: Sequence[str],
+        *,
+        configured: bool = False,
+    ) -> None:
         """Open a two-column menu and keep its entity states synchronized."""
         if self._remove_state_listener is not None:
             self._remove_state_listener()
         self.bound_entity_ids = tuple(entity_ids)
+        self._configured_menu_active = configured
         self.selected = 0
         self._menu_title = title
         self._remove_state_listener = async_track_state_change_event(
@@ -139,6 +158,7 @@ class LoeweRuntime:
     async def show_dialog(self, title: str, message: str, ok_label: str) -> None:
         """Open and remember an interactive message dialog."""
         self._clear_entity_binding()
+        self._configured_menu_active = False
         self._menu_commands = message_dialog(title, message, ok_label=ok_label)
         await self.client.execute(*self._menu_commands)
 
@@ -146,6 +166,7 @@ class LoeweRuntime:
         """Close and undefine the current dynamic menu."""
         self._menu_commands = None
         self._clear_entity_binding()
+        self._configured_menu_active = False
         await self.client.execute("dmenu status close", "dmenu undefine")
 
     def _clear_entity_binding(self) -> None:
@@ -173,6 +194,46 @@ class LoeweRuntime:
         }
         await self.apply_entry_point_options(options, retain_on_error=False)
         self.hass.config_entries.async_update_entry(self.entry, options=options)
+
+    async def apply_options(self, options: Mapping[str, object]) -> None:
+        """Apply all persisted options to the active runtime."""
+        menu_was_active = self._configured_menu_active
+        self._set_menu_options(options)
+        await self.apply_entry_point_options(options)
+        if not menu_was_active:
+            return
+        if self._configured_menu_enabled and self._configured_menu_entity_ids:
+            await self._open_configured_menu()
+        else:
+            await self.close_menu()
+
+    def _set_menu_options(self, options: Mapping[str, object]) -> None:
+        """Cache the configured automatic menu definition."""
+        self._configured_menu_enabled = bool(options.get(CONF_MENU_ENABLED, False))
+        self._configured_menu_title = str(
+            options.get(CONF_MENU_TITLE, DEFAULT_MENU_TITLE)
+        )
+        values = options.get(CONF_MENU_ENTITY_IDS, [])
+        self._configured_menu_entity_ids = (
+            tuple(str(value) for value in values[:10])
+            if isinstance(values, (list, tuple))
+            else ()
+        )
+
+    async def _open_configured_menu(self) -> None:
+        """Open the configured entity menu after its entry event."""
+        await self.show_entity_menu(
+            self._configured_menu_title,
+            self._configured_menu_entity_ids,
+            configured=True,
+        )
+
+    async def _async_open_configured_menu(self) -> None:
+        """Open the configured menu and contain callback task failures."""
+        try:
+            await self._open_configured_menu()
+        except (OSError, TimeoutError, ProtocolError, ValueError) as err:
+            _LOGGER.warning("Could not open configured Loewe OSD menu: %s", err)
 
     async def apply_entry_point_options(
         self,
@@ -261,6 +322,21 @@ class LoeweRuntime:
                 self.selected = selected_index
             else:
                 _LOGGER.debug("Ignoring invalid Loewe selection: %s", notification.raw)
+        elif notification.kind == "onClose":
+            self._menu_commands = None
+            self._clear_entity_binding()
+            self._configured_menu_active = False
+
+        if (
+            notification.kind == "onEntry"
+            and self._configured_menu_enabled
+            and self._configured_menu_entity_ids
+            and parameters.get("entry_point_id") == self._entry_point_id
+        ):
+            self.hass.async_create_task(
+                self._async_open_configured_menu(),
+                "Open configured Loewe OSD menu",
+            )
 
         event_data: dict[str, object] = {
             "values": list(notification.values),
