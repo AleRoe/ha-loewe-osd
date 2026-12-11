@@ -353,8 +353,12 @@ class LoeweConnection:
                             self._reply.set_result(response_lines.copy())
                         response_lines.clear()
                         event_kinds.clear()
-                    elif byte == 10:
-                        value = line.rstrip(b"\r").decode("utf-8", errors="replace")
+                    elif byte in (10, 13):
+                        # The specification says CR/LF, while the target SL420
+                        # has been observed sending LF/CR. Treat either byte as
+                        # a terminator so both orders and single terminators
+                        # leave the buffer empty for the following prompt.
+                        value = line.decode("utf-8", errors="replace")
                         line.clear()
                         if not value:
                             continue

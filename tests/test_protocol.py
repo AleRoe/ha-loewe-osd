@@ -111,6 +111,13 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.connection.connected)
         self.assertEqual(self.commands[:3], ["", "status", "notify 1 status"])
 
+    async def test_bootstrap_accepts_observed_lf_cr_line_ending(self):
+        self.status_reply = b"status tv off pipoff recoff \n\r>"
+        await self.connection.start()
+        self.assertTrue(self.connection.connected)
+        status = await asyncio.wait_for(self.events.get(), 1)
+        self.assertEqual(status.raw, "status tv off pipoff recoff ")
+
     async def test_bootstrap_reports_missing_initial_prompt(self):
         self.send_prompt = False
         with self.assertRaisesRegex(
