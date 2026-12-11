@@ -11,6 +11,11 @@ import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.selector import (
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
 from .const import (
     CONF_AUTH_KEY,
@@ -39,8 +44,18 @@ SERIAL_SETTINGS = {
     vol.Required(CONF_BAUDRATE, default=DEFAULT_BAUDRATE): vol.In(
         [2400, 4800, 9600, 19200, 28800, 38400, 57600]
     ),
-    vol.Required(CONF_PARITY, default=DEFAULT_PARITY): vol.In(["N", "E", "O"]),
-    vol.Required(CONF_STOPBITS, default=DEFAULT_STOPBITS): vol.In([1, 2]),
+    vol.Required(CONF_PARITY, default=DEFAULT_PARITY): SelectSelector(
+        SelectSelectorConfig(
+            options=["N", "E", "O"],
+            mode=SelectSelectorMode.DROPDOWN,
+        )
+    ),
+    vol.Required(CONF_STOPBITS, default=str(DEFAULT_STOPBITS)): SelectSelector(
+        SelectSelectorConfig(
+            options=["1", "2"],
+            mode=SelectSelectorMode.DROPDOWN,
+        )
+    ),
 }
 
 
@@ -132,7 +147,13 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Validate an endpoint without changing television state."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            data = {CONF_TRANSPORT: transport_name, **user_input}
+            normalized_input = user_input
+            if CONF_STOPBITS in user_input:
+                normalized_input = {
+                    **user_input,
+                    CONF_STOPBITS: int(user_input[CONF_STOPBITS]),
+                }
+            data = {CONF_TRANSPORT: transport_name, **normalized_input}
             transport = transport_from_config(data)
             connection = LoeweConnection(transport.open, lambda _notification: None)
             try:

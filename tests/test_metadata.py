@@ -54,6 +54,24 @@ class MetadataTest(unittest.TestCase):
             strings["config"]["error"], translations["config"]["error"]
         )
 
+    def test_serial_parity_and_stopbits_use_dropdowns(self):
+        """Keep compact dropdowns for the two short serial option lists."""
+        tree = ast.parse((COMPONENT / "config_flow.py").read_text(encoding="utf-8"))
+        selector_configs = [
+            node
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "SelectSelectorConfig"
+        ]
+        self.assertEqual(len(selector_configs), 2)
+        for config in selector_configs:
+            mode = next(
+                keyword.value for keyword in config.keywords if keyword.arg == "mode"
+            )
+            self.assertIsInstance(mode, ast.Attribute)
+            self.assertEqual(mode.attr, "DROPDOWN")
+
     def test_state_writing_dispatcher_handlers_are_callbacks(self):
         """Prevent dispatcher handlers from running in executor threads."""
         for filename in ("entity.py", "event.py"):
