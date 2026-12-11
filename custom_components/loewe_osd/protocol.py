@@ -1,15 +1,45 @@
-"""Loewe SL3xx/SL4xx control interface over a bidirectional byte stream."""
+"""Transport-independent Loewe Control Interface V4 protocol client."""
+
+from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
+from dataclasses import dataclass
 
-MAX_LINE_BYTES = 256
-TIMEOUT = 5
+MAX_COMMAND_BYTES = 255
+MAX_RESPONSE_BYTES = 256
+DEFAULT_TIMEOUT = 5.0
+
+OpenStream = Callable[[], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]]
 
 
 class ProtocolError(Exception):
     """The TV rejected a command or the stream lost synchronization."""
+
+
+@dataclass(frozen=True, slots=True)
+class LoeweNotification:
+    """A parsed unsolicited notification from the television."""
+
+    kind: str
+    values: tuple[str, ...]
+    raw: str
+
+
+@dataclass(frozen=True, slots=True)
+class LoeweStatus:
+    """The four fields returned by the Loewe status command."""
+
+    power_mode: str
+    sub_mode: str
+    pip_mode: str
+    record_mode: str
+
+    @property
+    def osd_available(self) -> bool:
+        """Return whether the main TV user interface is available."""
+        return self.power_mode in {"tv", "radio", "audio"}
 
 
 def quoted(value: str) -> str:
@@ -27,74 +57,200 @@ def quoted(value: str) -> str:
 
 
 def encode(command: str) -> bytes:
-    """Validate the entire command before it reaches the transport."""
+    """Validate and terminate one Loewe command."""
     payload = command.encode("utf-8")
-    if len(payload) > MAX_LINE_BYTES or b"\r" in payload or b"\n" in payload:
+    if (
+        not payload
+        or len(payload) > MAX_COMMAND_BYTES
+        or b"\r" in payload
+        or b"\n" in payload
+    ):
         raise ValueError("A Loewe command must fit in one 256-byte line")
     return payload + b"\r"
 
 
-def list_menu(title: str, items: list[str]) -> tuple[str, ...]:
-    """Build a selectable single-column menu."""
-    if not 1 <= len(items) <= 10:
-        raise ValueError("A list menu requires 1–10 items")
-    size = len(items)
-    return (
-        f"dmenu define type list rows {size} cols 1 items {size} selected 0 key ok 1",
+def parse_notification(line: str) -> LoeweNotification | None:
+    """Parse notifications needed by the integration."""
+    parts = line.split()
+    if len(parts) >= 3 and parts[:2] == ["dmenu", "event"]:
+        return LoeweNotification(parts[2], tuple(parts[3:]), line)
+    if len(parts) == 5 and parts[0].lower() == "status":
+        return LoeweNotification("status", tuple(parts[1:]), line)
+    if len(parts) >= 4 and parts[0].lower() == "ir":
+        return LoeweNotification("ir", tuple(parts[1:]), line)
+    return None
+
+
+def parse_status(notification: LoeweNotification) -> LoeweStatus:
+    """Convert a status notification into a typed value."""
+    if notification.kind != "status" or len(notification.values) != 4:
+        raise ValueError("Not a Loewe status notification")
+    return LoeweStatus(*notification.values)
+
+
+def list_menu(
+    title: str,
+    items: Sequence[str] | Sequence[Sequence[str]],
+    *,
+    selected: int = 0,
+    ok_label: str = "Select",
+) -> tuple[str, ...]:
+    """Build a selectable list menu with one to three columns."""
+    rows = tuple((item,) if isinstance(item, str) else tuple(item) for item in items)
+    if not 1 <= len(rows) <= 10:
+        raise ValueError("A list menu requires 1-10 items")
+    columns = len(rows[0])
+    if not 1 <= columns <= 3 or any(len(row) != columns for row in rows):
+        raise ValueError("All menu rows must contain the same 1-3 columns")
+    if not 0 <= selected < len(rows):
+        raise ValueError("The selected menu row is out of range")
+
+    commands = [
+        f"dmenu define type list rows {len(rows)} cols {columns} "
+        f"items {len(rows)} selected {selected} key ok 1",
         f"dmenu content title {quoted(title)}",
-        *(f"dmenu content item {index} {quoted(item)}" for index, item in enumerate(items)),
-        'dmenu content keyinfo ok "Select"',
+    ]
+    commands.extend(
+        f"dmenu content item {index} " + " ".join(quoted(value) for value in row)
+        for index, row in enumerate(rows)
+    )
+    commands.extend(
+        (f"dmenu content keyinfo ok {quoted(ok_label)}", "dmenu status open")
+    )
+    for command in commands:
+        encode(command)
+    return tuple(commands)
+
+
+def message_dialog(
+    title: str, message: str, *, ok_label: str = "OK"
+) -> tuple[str, ...]:
+    """Build an interactive message dialog."""
+    commands = (
+        "dmenu define type message info 1 key ok 1",
+        f"dmenu content info {quoted(title)} {quoted(message)}",
+        f"dmenu content keyinfo ok {quoted(ok_label)}",
         "dmenu status open",
     )
+    for command in commands:
+        encode(command)
+    return commands
+
+
+def entry_point(entry_id: int, name: str | None, description: str = "") -> str:
+    """Build an entry-point definition or disable command."""
+    if entry_id not in (0, 1):
+        raise ValueError("A Loewe entry point ID must be 0 or 1")
+    command = (
+        f"dmenu entry {entry_id} 0"
+        if name is None
+        else f"dmenu entry {entry_id} 1 {quoted(name)} {quoted(description)}"
+    )
+    encode(command)
+    return command
 
 
 class LoeweConnection:
-    """Serialize command batches and receive menu events while idle."""
+    """Maintain a Loewe session over any asynchronous byte stream."""
 
     def __init__(
         self,
-        open_stream: Callable,
-        on_event: Callable[[str, str], None],
+        open_stream: OpenStream,
+        on_notification: Callable[[LoeweNotification], None],
+        on_connection: Callable[[bool], None] | None = None,
+        *,
+        timeout: float = DEFAULT_TIMEOUT,
+        reconnect_min: float = 1.0,
+        reconnect_max: float = 30.0,
     ) -> None:
         self._open_stream = open_stream
-        self._on_event = on_event
-        self._lock = asyncio.Lock()
-        self._task: asyncio.Task | None = None
+        self._on_notification = on_notification
+        self._on_connection = on_connection or (lambda _connected: None)
+        self._timeout = timeout
+        self._reconnect_min = reconnect_min
+        self._reconnect_max = reconnect_max
+        self._command_lock = asyncio.Lock()
+        self._runner: asyncio.Task[None] | None = None
+        self._reader_task: asyncio.Task[None] | None = None
         self._writer: asyncio.StreamWriter | None = None
-        self._reply: asyncio.Future | None = None
-        self._closed = False
+        self._reply: asyncio.Future[list[str]] | None = None
         self._command: bytes | None = None
+        self._connected = asyncio.Event()
+        self._closed = False
 
-    async def execute(self, *commands: str) -> None:
-        """Run commands in order, waiting for the TV prompt after each."""
+    @property
+    def connected(self) -> bool:
+        """Return whether the transport is initialized."""
+        return self._connected.is_set()
+
+    async def start(self) -> None:
+        """Start the reconnecting session and wait for its first connection."""
+        if self._closed:
+            raise ProtocolError("The connection has been closed")
+        if self._runner is None:
+            self._runner = asyncio.create_task(self._run(), name="loewe-osd-session")
+        async with asyncio.timeout(self._timeout):
+            await self._connected.wait()
+
+    async def execute(self, *commands: str) -> list[list[str]]:
+        """Run a command batch without interleaving another caller's commands."""
         payloads = [encode(command) for command in commands]
-        async with self._lock:
-            if self._closed:
-                raise ProtocolError("The integration has been unloaded")
+        if not payloads:
+            return []
+        if self._runner is None:
+            await self.start()
+        async with asyncio.timeout(self._timeout):
+            await self._connected.wait()
+        async with self._command_lock:
+            return [await self._exchange(payload) for payload in payloads]
+
+    async def _run(self) -> None:
+        delay = self._reconnect_min
+        while not self._closed:
             try:
-                if self._task is None or self._task.done():
-                    await self._disconnect()
-                    async with asyncio.timeout(TIMEOUT):
-                        reader, self._writer = await self._open_stream()
-                    self._task = asyncio.create_task(self._read(reader))
-                    reply = await self._exchange(encode("version"))
-                    if not any(line.startswith("version ") for line in reply):
-                        raise ProtocolError("The serial endpoint did not identify as Loewe")
-                for payload in payloads:
-                    await self._exchange(payload)
-            except (OSError, ProtocolError, asyncio.CancelledError):
-                await self._disconnect()
+                reader, self._writer = await self._open_stream()
+                self._reader_task = asyncio.create_task(
+                    self._read(reader), name="loewe-osd-reader"
+                )
+                async with self._command_lock:
+                    status_lines = await self._exchange(encode("status"))
+                    if not any(
+                        line.lower().startswith("status ") for line in status_lines
+                    ):
+                        raise ProtocolError("The endpoint did not return a Loewe status")
+                    await self._exchange(encode("notify 1 status ir"))
+                self._connected.set()
+                self._on_connection(True)
+                delay = self._reconnect_min
+                await self._reader_task
+                raise ProtocolError("The Loewe stream disconnected")
+            except asyncio.CancelledError:
                 raise
+            except (OSError, TimeoutError, ProtocolError):
+                pass
+            finally:
+                if self._connected.is_set():
+                    self._connected.clear()
+                    self._on_connection(False)
+                await self._disconnect_stream()
+            if not self._closed:
+                await asyncio.sleep(delay)
+                delay = min(delay * 2, self._reconnect_max)
 
     async def _exchange(self, payload: bytes) -> list[str]:
-        if self._task.done():
-            raise ProtocolError("The Loewe stream disconnected")
+        if (
+            self._reader_task is None
+            or self._reader_task.done()
+            or self._writer is None
+        ):
+            raise ProtocolError("The Loewe stream is not connected")
         reply = self._reply = asyncio.get_running_loop().create_future()
         self._command = payload
         try:
-            async with asyncio.timeout(TIMEOUT):
-                self._writer.write(payload)
-                await self._writer.drain()
+            # One write is required for Global Cache multi-client packet integrity.
+            self._writer.write(payload)
+            await self._writer.drain()
+            async with asyncio.timeout(self._timeout):
                 lines = await reply
         finally:
             self._reply = None
@@ -105,40 +261,50 @@ class LoeweConnection:
 
     async def _read(self, reader: asyncio.StreamReader) -> None:
         line = bytearray()
-        lines: list[str] = []
-        event = None
+        response_lines: list[str] = []
+        event_kinds: set[str] = set()
         failure = "The Loewe stream disconnected"
         try:
             while chunk := await reader.read(1024):
                 for byte in chunk:
                     if byte == ord(">") and not line:
-                        expected_event = {
+                        expected = {
                             b"dmenu status open\r": "onOpen",
                             b"dmenu status close\r": "onClose",
                         }.get(self._command)
-                        command_prompt = (
-                            bool(lines)
-                            or (self._command != b"version\r" and event is None)
-                            or (event is not None and event == expected_event)
+                        should_complete = (
+                            bool(response_lines)
+                            or not event_kinds
+                            or expected in event_kinds
                         )
-                        if command_prompt and self._reply is not None and not self._reply.done():
-                            self._reply.set_result(lines)
-                        event = None
-                        lines = []
+                        if (
+                            should_complete
+                            and self._reply is not None
+                            and not self._reply.done()
+                        ):
+                            self._reply.set_result(response_lines.copy())
+                        response_lines.clear()
+                        event_kinds.clear()
                     elif byte == 10:
                         value = line.rstrip(b"\r").decode("utf-8", errors="replace")
                         line.clear()
-                        if value.startswith("dmenu event "):
-                            event_type, _, parameter = value[12:].partition(" ")
-                            self._on_event(event_type, parameter)
-                            event = event_type
-                        elif value:
-                            lines.append(value)
-                            if len(lines) > 64:
-                                raise ProtocolError("Too many lines without a Loewe prompt")
+                        if not value:
+                            continue
+                        notification = parse_notification(value)
+                        if notification is not None:
+                            self._on_notification(notification)
+                            event_kinds.add(notification.kind)
+                            if notification.kind == "status":
+                                response_lines.append(value)
+                        else:
+                            response_lines.append(value)
+                        if len(response_lines) > 64:
+                            raise ProtocolError(
+                                "Too many lines without a Loewe prompt"
+                            )
                     else:
                         line.append(byte)
-                        if len(line) > MAX_LINE_BYTES + 1:
+                        if len(line) > MAX_RESPONSE_BYTES:
                             raise ProtocolError("Overlong Loewe response line")
         except (OSError, ProtocolError) as err:
             failure = str(err)
@@ -147,19 +313,24 @@ class LoeweConnection:
                 self._reply.set_exception(ProtocolError(failure))
 
     async def close(self) -> None:
-        """Prevent queued work from opening another connection."""
+        """Stop reconnecting and release the stream."""
         self._closed = True
-        async with self._lock:
-            await self._disconnect()
-
-    async def _disconnect(self) -> None:
-        if self._task is not None:
-            self._task.cancel()
+        if self._runner is not None:
+            self._runner.cancel()
             with suppress(asyncio.CancelledError):
-                await self._task
-            self._task = None
+                await self._runner
+            self._runner = None
+        await self._disconnect_stream()
+
+    async def _disconnect_stream(self) -> None:
+        if self._reader_task is not None:
+            self._reader_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._reader_task
+            self._reader_task = None
         if self._writer is not None:
             self._writer.close()
-            with suppress(OSError):
-                await asyncio.wait_for(self._writer.wait_closed(), TIMEOUT)
+            with suppress(OSError, TimeoutError):
+                async with asyncio.timeout(self._timeout):
+                    await self._writer.wait_closed()
             self._writer = None

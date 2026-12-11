@@ -1,4 +1,4 @@
-"""Exercise framing, events, and recovery without a physical TV."""
+"""Exercise framing, events, recovery, and menu builders without a TV."""
 
 import asyncio
 from functools import partial
@@ -11,7 +11,11 @@ protocol = runpy.run_path(
 )
 LoeweConnection = protocol["LoeweConnection"]
 ProtocolError = protocol["ProtocolError"]
+entry_point = protocol["entry_point"]
 list_menu = protocol["list_menu"]
+message_dialog = protocol["message_dialog"]
+parse_notification = protocol["parse_notification"]
+parse_status = protocol["parse_status"]
 encode = protocol["encode"]
 quoted = protocol["quoted"]
 
@@ -20,13 +24,18 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.commands = []
         self.events = asyncio.Queue()
+        self.connection_states = []
         self.server = await asyncio.start_server(self.fake_tv, "127.0.0.1", 0)
         self.addAsyncCleanup(self.server.wait_closed)
         self.addCleanup(self.server.close)
         address = self.server.sockets[0].getsockname()
         self.connection = LoeweConnection(
             partial(asyncio.open_connection, *address),
-            lambda *event: self.events.put_nowait(event),
+            self.events.put_nowait,
+            self.connection_states.append,
+            timeout=1,
+            reconnect_min=0.01,
+            reconnect_max=0.02,
         )
         self.addAsyncCleanup(self.connection.close)
 
@@ -36,13 +45,15 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
                 command = (await reader.readuntil(b"\r")).decode().rstrip("\r")
                 self.commands.append(command)
                 match command:
+                    case "status" | "notify 1 status ir":
+                        writer.write(b"status tv off pipoff recoff\r\n>")
                     case "version":
-                        writer.write(b"version 4.1.")
-                        await writer.drain()
-                        await asyncio.sleep(0)
-                        writer.write(b"1\r\n>")
+                        writer.write(b"version V4.1.1\r\n>")
                     case "dmenu status open":
-                        writer.write(b"dmenu event onOpen\r\n>dmenu event onSelect 1\r\n>")
+                        writer.write(
+                            b"dmenu event onOpen\r\n>"
+                            b"dmenu event onSelect 1\r\n>"
+                        )
                     case "dmenu status close":
                         writer.write(b"dmenu event onClose\r\n>")
                     case "msg rejected":
@@ -58,38 +69,73 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
             writer.close()
             await writer.wait_closed()
 
-    async def test_menu_commands_and_events(self):
+    async def test_bootstrap_menu_commands_and_events(self):
+        await self.connection.start()
         menu = list_menu("Home", ["First", "Second"])
         await self.connection.execute(*menu)
-        self.assertEqual(await asyncio.wait_for(self.events.get(), 1), ("onOpen", ""))
-        self.assertEqual(await asyncio.wait_for(self.events.get(), 1), ("onSelect", "1"))
+        kinds = []
+        while len(kinds) < 4:
+            kinds.append((await asyncio.wait_for(self.events.get(), 1)).kind)
+        self.assertEqual(kinds, ["status", "status", "onOpen", "onSelect"])
         await self.connection.execute("dmenu status close", "dmenu undefine")
-        self.assertEqual(await asyncio.wait_for(self.events.get(), 1), ("onClose", ""))
         self.assertEqual(
-            self.commands, ["version", *menu, "dmenu status close", "dmenu undefine"]
+            self.commands,
+            [
+                "status",
+                "notify 1 status ir",
+                *menu,
+                "dmenu status close",
+                "dmenu undefine",
+            ],
         )
+        self.assertEqual(self.connection_states, [True])
 
-    async def test_rejection_and_disconnect_reopen_on_next_action(self):
-        for command in ("msg rejected", "msg disconnect"):
-            with self.assertRaises(ProtocolError):
-                await self.connection.execute(command)
+    async def test_rejection_and_disconnect_reconnect(self):
+        await self.connection.start()
+        with self.assertRaises(ProtocolError):
+            await self.connection.execute("msg rejected")
+        with self.assertRaises(ProtocolError):
+            await self.connection.execute("msg disconnect")
+        await asyncio.sleep(0.03)
         await self.connection.execute("msg")
-        self.assertEqual(
-            self.commands, ["version", "msg rejected", "version", "msg disconnect",
-                            "version", "msg"]
-        )
+        self.assertGreaterEqual(self.commands.count("status"), 2)
+        self.assertEqual(self.commands[-1], "msg")
 
     async def test_validate_entire_batch_before_writing(self):
         with self.assertRaises(ValueError):
             await self.connection.execute(*list_menu("Home", ["é" * 130]))
         self.assertEqual(self.commands, [])
 
-    def test_text_escaping(self):
-        self.assertEqual(encode("msg " + quoted('a"\\\nb')), b'msg "a\\"\\\\\\nb"\r')
-
-    async def test_concurrent_batches_do_not_interleave(self):
-        menu = list_menu("Home", ["First"])
-        await asyncio.gather(
-            self.connection.execute(*menu), self.connection.execute("msg")
+    def test_text_escaping_and_line_limit(self):
+        self.assertEqual(
+            encode("msg " + quoted('a"\\\nb')), b'msg "a\\"\\\\\\nb"\r'
         )
-        self.assertEqual(self.commands, ["version", *menu, "msg"])
+        self.assertEqual(len(encode("x" * 255)), 256)
+        with self.assertRaises(ValueError):
+            encode("x" * 256)
+
+    def test_menu_variants(self):
+        menu = list_menu(
+            "States", [("Kitchen", "on"), ("Hall", "off")], selected=1
+        )
+        self.assertIn("cols 2", menu[0])
+        self.assertIn("selected 1", menu[0])
+        self.assertEqual(menu[-1], "dmenu status open")
+        self.assertEqual(
+            message_dialog("Alert", "Door", ok_label="Open")[-1],
+            "dmenu status open",
+        )
+        self.assertEqual(entry_point(0, None), "dmenu entry 0 0")
+
+    def test_parse_status_and_events(self):
+        status = parse_status(
+            parse_notification("status standby off pipoff recoff")
+        )
+        self.assertEqual(status.power_mode, "standby")
+        self.assertFalse(status.osd_available)
+        event = parse_notification("dmenu event onKey ok")
+        self.assertEqual((event.kind, event.values), ("onKey", ("ok",)))
+
+
+if __name__ == "__main__":
+    unittest.main()

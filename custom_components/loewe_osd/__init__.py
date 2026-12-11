@@ -1,36 +1,65 @@
-"""Home Assistant actions and events for the Loewe OSD."""
+"""Home Assistant integration for the Loewe interactive OSD."""
 
-import asyncio
-from functools import partial
+from __future__ import annotations
 
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
+from homeassistant.helpers import config_validation as cv
 import voluptuous as vol
 
-from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import config_validation as cv
+from .const import DOMAIN, PLATFORMS
+from .protocol import ProtocolError
+from .runtime import LoeweRuntime
+from .transport import transport_from_config
 
-from .protocol import LoeweConnection, ProtocolError, list_menu, quoted
-
-DOMAIN = "loewe_osd"
+type LoeweConfigEntry = ConfigEntry[LoeweRuntime]
 
 
-async def async_setup(hass, config):
-    """Register actions once for the single configured TV."""
-    async def handle(call):
-        connection = hass.data.get(DOMAIN)
-        if connection is None:
-            raise HomeAssistantError("Add the Loewe OSD integration first")
+def _runtime(hass: HomeAssistant) -> LoeweRuntime:
+    entries = hass.config_entries.async_loaded_entries(DOMAIN)
+    if not entries:
+        raise HomeAssistantError("Add the Loewe OSD integration first")
+    return entries[0].runtime_data
+
+
+async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
+    """Register integration actions."""
+
+    async def handle(call: ServiceCall) -> None:
+        runtime = _runtime(hass)
         try:
             match call.service:
                 case "show_message":
-                    await connection.execute(f"msg {quoted(call.data['message'])}")
+                    await runtime.show_message(call.data["message"])
                 case "clear_message":
-                    await connection.execute("msg")
+                    await runtime.clear_message()
                 case "show_menu":
-                    await connection.execute(*list_menu(call.data["title"], call.data["items"]))
+                    await runtime.show_menu(call.data["title"], call.data["items"])
+                case "show_entity_menu":
+                    await runtime.show_entity_menu(
+                        call.data["title"], call.data["entity_ids"]
+                    )
+                case "show_dialog":
+                    await runtime.show_dialog(
+                        call.data["title"],
+                        call.data["message"],
+                        call.data.get("ok_label", "OK"),
+                    )
                 case "close_menu":
-                    await connection.execute("dmenu status close", "dmenu undefine")
-        except (OSError, ProtocolError, ValueError) as err:
-            raise HomeAssistantError(f"Loewe OSD command failed: {err}") from err
+                    await runtime.close_menu()
+                case "set_entry_point":
+                    await runtime.set_entry_point(
+                        call.data["entry_id"],
+                        call.data.get("name") or None,
+                        call.data.get("description", ""),
+                    )
+        except (OSError, TimeoutError, ProtocolError, ValueError) as err:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="command_failed",
+                translation_placeholders={"error": str(err)},
+            ) from err
 
     schemas = {
         "show_message": vol.Schema(
@@ -45,41 +74,53 @@ async def async_setup(hass, config):
                 ),
             }
         ),
+        "show_entity_menu": vol.Schema(
+            {
+                vol.Required("title", default="Home Assistant"): cv.string,
+                vol.Required("entity_ids"): vol.All(
+                    cv.entity_ids, vol.Length(min=1, max=10)
+                ),
+            }
+        ),
+        "show_dialog": vol.Schema(
+            {
+                vol.Required("title"): cv.string,
+                vol.Required("message"): vol.All(cv.string, vol.Length(min=1)),
+                vol.Optional("ok_label", default="OK"): cv.string,
+            }
+        ),
         "close_menu": vol.Schema({}),
+        "set_entry_point": vol.Schema(
+            {
+                vol.Required("entry_id"): vol.In([0, 1]),
+                vol.Optional("name"): vol.Any(None, cv.string),
+                vol.Optional("description", default=""): cv.string,
+            }
+        ),
     }
     for action, schema in schemas.items():
         hass.services.async_register(DOMAIN, action, handle, schema=schema)
     return True
 
 
-async def async_setup_entry(hass, entry):
-    """Prepare a lazy connection for the chosen endpoint."""
-    data = entry.data
-    if data["transport"] == "serial":
-        from serial_asyncio_fast import open_serial_connection
-
-        open_stream = partial(
-            open_serial_connection,
-            url=data["device"],
-            baudrate=data["baudrate"],
-            parity=data["parity"],
-            stopbits=data["stopbits"],
-            exclusive=True,
-        )
-    else:
-        open_stream = partial(asyncio.open_connection, data["host"], data["port"])
-
-    def on_event(event_type, parameter):
-        hass.bus.async_fire(
-            "loewe_osd_menu_event",
-            {"event_type": event_type, "parameter": parameter},
-        )
-
-    hass.data[DOMAIN] = LoeweConnection(open_stream, on_event)
-    return True
+async def async_setup_entry(hass: HomeAssistant, entry: LoeweConfigEntry) -> None:
+    """Set up one Loewe television."""
+    runtime = LoeweRuntime(hass, entry, transport_from_config(dict(entry.data)))
+    try:
+        await runtime.start()
+    except (OSError, TimeoutError, ProtocolError) as err:
+        await runtime.close()
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN,
+            translation_key="cannot_connect",
+        ) from err
+    entry.runtime_data = runtime
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
 
-async def async_unload_entry(hass, entry):
-    """Release the serial or TCP connection."""
-    await hass.data.pop(DOMAIN).close()
+async def async_unload_entry(hass: HomeAssistant, entry: LoeweConfigEntry) -> bool:
+    """Unload an entry and release its transport."""
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        return False
+    await entry.runtime_data.close()
     return True

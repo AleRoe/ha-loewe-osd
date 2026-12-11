@@ -1,0 +1,11 @@
+{
+  "services": {
+    "show_message": {"service": "mdi:message-text"},
+    "clear_message": {"service": "mdi:message-off"},
+    "show_menu": {"service": "mdi:menu"},
+    "show_entity_menu": {"service": "mdi:format-list-bulleted"},
+    "show_dialog": {"service": "mdi:message-question"},
+    "close_menu": {"service": "mdi:close-box"},
+    "set_entry_point": {"service": "mdi:television-guide"}
+  }
+}

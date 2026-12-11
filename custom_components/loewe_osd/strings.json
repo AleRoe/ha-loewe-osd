@@ -1,0 +1,112 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Select connection type",
+        "data": {"transport": "Connection type"},
+        "data_description": {
+          "transport": "Choose a local/USB serial port, an ESPHome serial proxy, or a Global Cache serial bridge."
+        }
+      },
+      "serial": {
+        "title": "Local serial port",
+        "data": {
+          "device": "Device path",
+          "baudrate": "Baud rate",
+          "parity": "Parity",
+          "stopbits": "Stop bits"
+        }
+      },
+      "esphome": {
+        "title": "ESPHome serial proxy",
+        "data": {
+          "device": "ESPHome serialx URL",
+          "auth_key": "API encryption key",
+          "baudrate": "Baud rate",
+          "parity": "Parity",
+          "stopbits": "Stop bits"
+        }
+      },
+      "global_cache": {
+        "title": "Global Cache serial bridge",
+        "data": {"host": "Host", "port": "Serial TCP port"}
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not read Loewe status from this endpoint."
+    },
+    "abort": {
+      "single_instance_allowed": "Only one Loewe TV is supported in this initial release."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "connection": {"name": "Connection"}
+    },
+    "sensor": {
+      "power_mode": {"name": "Power mode"}
+    },
+    "event": {
+      "remote_event": {"name": "OSD event"}
+    }
+  },
+  "services": {
+    "show_message": {
+      "name": "Show message",
+      "description": "Show a non-interactive text popup on the Loewe TV.",
+      "fields": {
+        "message": {"name": "Message", "description": "Text to display."}
+      }
+    },
+    "clear_message": {
+      "name": "Clear message",
+      "description": "Dismiss the non-interactive text popup."
+    },
+    "show_menu": {
+      "name": "Show menu",
+      "description": "Open a dynamic list menu with one to ten selectable items.",
+      "fields": {
+        "title": {"name": "Title", "description": "Menu title."},
+        "items": {"name": "Items", "description": "Selectable menu rows."}
+      }
+    },
+    "show_entity_menu": {
+      "name": "Show entity menu",
+      "description": "Open a menu whose second column follows live Home Assistant entity states.",
+      "fields": {
+        "title": {"name": "Title", "description": "Menu title."},
+        "entity_ids": {"name": "Entities", "description": "One to ten entities to display."}
+      }
+    },
+    "show_dialog": {
+      "name": "Show dialog",
+      "description": "Open an interactive message dialog which reports an onKey event.",
+      "fields": {
+        "title": {"name": "Title", "description": "Dialog title."},
+        "message": {"name": "Message", "description": "Dialog text."},
+        "ok_label": {"name": "OK label", "description": "Label beside the OK key."}
+      }
+    },
+    "close_menu": {
+      "name": "Close menu",
+      "description": "Close the dynamic menu and clear its definition."
+    },
+    "set_entry_point": {
+      "name": "Set entry point",
+      "description": "Define or disable one of the two Home Automation menu entry points.",
+      "fields": {
+        "entry_id": {"name": "Entry ID", "description": "Entry point 0 or 1."},
+        "name": {"name": "Name", "description": "Entry point name. Omit it to disable this entry point."},
+        "description": {"name": "Description", "description": "Optional text shown below the entry point."}
+      }
+    }
+  },
+  "exceptions": {
+    "cannot_connect": {
+      "message": "Could not establish a Loewe Control Interface session."
+    },
+    "command_failed": {
+      "message": "The Loewe OSD command failed: {error}"
+    }
+  }
+}

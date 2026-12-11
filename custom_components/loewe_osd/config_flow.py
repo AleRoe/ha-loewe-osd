@@ -1,65 +1,144 @@
-"""Choose a local serial port or a raw TCP serial bridge."""
+"""Config flow for Loewe OSD transports."""
+
+from __future__ import annotations
+
+from typing import Any
 
 import voluptuous as vol
 
 from homeassistant import config_entries
+from homeassistant.config_entries import ConfigFlowResult
 from homeassistant.helpers import config_validation as cv
 
-from . import DOMAIN
+from .const import (
+    CONF_AUTH_KEY,
+    CONF_BAUDRATE,
+    CONF_DEVICE,
+    CONF_HOST,
+    CONF_PARITY,
+    CONF_PORT,
+    CONF_STOPBITS,
+    CONF_TRANSPORT,
+    DEFAULT_BAUDRATE,
+    DEFAULT_GLOBAL_CACHE_PORT,
+    DEFAULT_PARITY,
+    DEFAULT_STOPBITS,
+    DOMAIN,
+    TRANSPORT_ESPHOME,
+    TRANSPORT_GLOBAL_CACHE,
+    TRANSPORT_SERIAL,
+)
+from .protocol import LoeweConnection, ProtocolError
+from .transport import transport_from_config
+
+SERIAL_SETTINGS = {
+    vol.Required(CONF_BAUDRATE, default=DEFAULT_BAUDRATE): vol.In(
+        [2400, 4800, 9600, 19200, 28800, 38400, 57600]
+    ),
+    vol.Required(CONF_PARITY, default=DEFAULT_PARITY): vol.In(["N", "E", "O"]),
+    vol.Required(CONF_STOPBITS, default=DEFAULT_STOPBITS): vol.In([1, 2]),
+}
 
 
 class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
-    """Store the endpoint without opening the TV connection during setup."""
+    """Configure one Loewe television endpoint."""
 
     VERSION = 1
 
-    async def async_step_user(self, user_input=None):
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Choose the transport."""
+        if self._async_current_entries():
+            return self.async_abort(reason="single_instance_allowed")
         if user_input is not None:
-            if user_input["transport"] == "serial":
-                return await self.async_step_serial()
-            return await self.async_step_tcp()
+            return await getattr(
+                self, f"async_step_{user_input[CONF_TRANSPORT]}"
+            )()
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
-                {vol.Required("transport", default="serial"): vol.In(["serial", "tcp"])}
-            ),
-        )
-
-    async def async_step_serial(self, user_input=None):
-        """Configure the local serial connection."""
-        if user_input is not None:
-            return self.async_create_entry(
-                title="Loewe OSD", data={"transport": "serial", **user_input}
-            )
-        return self.async_show_form(
-            step_id="serial",
-            data_schema=vol.Schema(
                 {
-                    vol.Required("device", default="/dev/ttyAMA10"): cv.string,
-                    vol.Required("baudrate", default=9600): vol.In(
-                        [2400, 4800, 9600, 19200, 28800, 38400, 57600]
-                    ),
-                    vol.Required("parity", default="N"): vol.In(["N", "E", "O"]),
-                    vol.Required("stopbits", default=1): vol.In([1, 2]),
+                    vol.Required(CONF_TRANSPORT, default=TRANSPORT_SERIAL): vol.In(
+                        [
+                            TRANSPORT_SERIAL,
+                            TRANSPORT_ESPHOME,
+                            TRANSPORT_GLOBAL_CACHE,
+                        ]
+                    )
                 }
             ),
         )
 
-    async def async_step_tcp(self, user_input=None):
-        """Configure a raw TCP serial bridge."""
+    async def async_step_serial(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Configure a Raspberry Pi UART or USB serial adapter."""
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_DEVICE, default="/dev/ttyAMA10"): cv.string,
+                **SERIAL_SETTINGS,
+            }
+        )
+        return await self._async_validate_step(
+            TRANSPORT_SERIAL, user_input, schema, "Local serial"
+        )
+
+    async def async_step_esphome(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Configure an ESPHome serial_proxy URL."""
+        schema = vol.Schema(
+            {
+                vol.Required(
+                    CONF_DEVICE,
+                    default="esphome://device.local:6053/?port_name=Loewe",
+                ): vol.All(cv.string, vol.Match(r"^esphome://")),
+                vol.Optional(CONF_AUTH_KEY, default=""): cv.string,
+                **SERIAL_SETTINGS,
+            }
+        )
+        return await self._async_validate_step(
+            TRANSPORT_ESPHOME, user_input, schema, "ESPHome serial proxy"
+        )
+
+    async def async_step_global_cache(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Configure Global Cache transparent serial port 4999."""
+        schema = vol.Schema(
+            {
+                vol.Required(CONF_HOST): vol.All(cv.string, vol.Length(min=1)),
+                vol.Required(
+                    CONF_PORT, default=DEFAULT_GLOBAL_CACHE_PORT
+                ): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
+            }
+        )
+        return await self._async_validate_step(
+            TRANSPORT_GLOBAL_CACHE, user_input, schema, "Global Cache"
+        )
+
+    async def _async_validate_step(
+        self,
+        transport_name: str,
+        user_input: dict[str, Any] | None,
+        schema: vol.Schema,
+        title: str,
+    ) -> ConfigFlowResult:
+        """Validate an endpoint without changing television state."""
+        errors: dict[str, str] = {}
         if user_input is not None:
-            return self.async_create_entry(
-                title="Loewe OSD", data={"transport": "tcp", **user_input}
-            )
+            data = {CONF_TRANSPORT: transport_name, **user_input}
+            transport = transport_from_config(data)
+            connection = LoeweConnection(transport.open, lambda _notification: None)
+            try:
+                await connection.start()
+            except (OSError, TimeoutError, ProtocolError):
+                errors["base"] = "cannot_connect"
+            else:
+                return self.async_create_entry(title=title, data=data)
+            finally:
+                await connection.close()
         return self.async_show_form(
-            step_id="tcp",
-            data_schema=vol.Schema(
-                {
-                    vol.Required("host"): vol.All(cv.string, vol.Length(min=1)),
-                    vol.Required("port", default=4999): vol.All(
-                        vol.Coerce(int), vol.Range(min=1, max=65535)
-                    ),
-                }
-            ),
+            step_id=transport_name, data_schema=schema, errors=errors
         )
