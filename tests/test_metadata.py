@@ -65,7 +65,7 @@ class MetadataTest(unittest.TestCase):
             and isinstance(node.func, ast.Name)
             and node.func.id == "SelectSelectorConfig"
         ]
-        self.assertEqual(len(selector_configs), 3)
+        self.assertEqual(len(selector_configs), 4)
         for config in selector_configs:
             mode = next(
                 keyword.value for keyword in config.keywords if keyword.arg == "mode"

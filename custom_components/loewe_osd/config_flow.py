@@ -26,6 +26,7 @@ from .const import (
     CONF_ENTRY_POINT_ENABLED,
     CONF_ENTRY_POINT_MANAGED_SLOTS,
     CONF_ENTRY_POINT_NAME,
+    CONF_ENTRY_POINT_REMOTE_KEY,
     CONF_ENTRY_POINT_SLOT,
     CONF_HOST,
     CONF_PARITY,
@@ -42,7 +43,7 @@ from .const import (
     TRANSPORT_GLOBAL_CACHE,
     TRANSPORT_SERIAL,
 )
-from .protocol import LoeweConnection, ProtocolError
+from .protocol import IR_KEYS, LoeweConnection, ProtocolError
 from .transport import transport_from_config
 
 _LOGGER = logging.getLogger(__name__)
@@ -229,6 +230,9 @@ class LoeweOptionsFlow(OptionsFlow):
                         CONF_ENTRY_POINT_DESCRIPTION
                     ],
                     CONF_ENTRY_POINT_MANAGED_SLOTS: sorted(managed_slots),
+                    CONF_ENTRY_POINT_REMOTE_KEY: user_input[
+                        CONF_ENTRY_POINT_REMOTE_KEY
+                    ],
                 }
             )
 
@@ -259,6 +263,21 @@ class LoeweOptionsFlow(OptionsFlow):
                         CONF_ENTRY_POINT_DESCRIPTION,
                         default=current.get(CONF_ENTRY_POINT_DESCRIPTION, ""),
                     ): cv.string,
+                    vol.Optional(
+                        CONF_ENTRY_POINT_REMOTE_KEY,
+                        default=current.get(CONF_ENTRY_POINT_REMOTE_KEY, ""),
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=[
+                                {"value": "", "label": "None"},
+                                *(
+                                    {"value": key.value, "label": key.label}
+                                    for key in IR_KEYS
+                                ),
+                            ],
+                            mode=SelectSelectorMode.DROPDOWN,
+                        )
+                    ),
                 }
             ),
         )

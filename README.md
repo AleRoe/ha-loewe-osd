@@ -42,6 +42,13 @@ restored when the TV returns from standby. Changing slots disables the old
 slot if it was previously managed by this integration; a slot never selected
 here is left untouched.
 
+An optional remote shortcut can be selected from the IR codes in Appendix 1
+of the Loewe specification. While an enabled entry point has a shortcut, the
+integration explicitly subscribes with `notify 1 ir`. The first telegram of a
+matching key press emits the same `onEntry` event and `entry_point_id` as the
+television menu, with `source: remote_key`; repeats and release telegrams are
+ignored. Native menu selection uses `source: loewe_menu`.
+
 ### Local or USB serial
 
 The Loewe defaults are 9600 baud, 8 data bits, no parity, and one stop bit.

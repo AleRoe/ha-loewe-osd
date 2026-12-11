@@ -44,6 +44,92 @@ class LoeweStatus:
         return self.power_mode in {"tv", "radio", "audio"}
 
 
+@dataclass(frozen=True, slots=True)
+class LoeweIrKey:
+    """One IR key from Appendix 1 of the Loewe specification."""
+
+    subsystem: int
+    command: int
+    name: str
+    system: int = 0
+
+    @property
+    def value(self) -> str:
+        """Return the stable options-flow representation."""
+        return f"{self.system}:{self.subsystem}:{self.command}"
+
+    @property
+    def label(self) -> str:
+        """Return a human-readable label including the protocol address."""
+        return f"{self.name} ({self.system}/{self.subsystem}/{self.command})"
+
+
+@dataclass(frozen=True, slots=True)
+class LoeweIrEvent:
+    """A decoded IR notification received from the television."""
+
+    system: int
+    subsystem: int
+    command: int
+    status: int
+
+    @property
+    def is_first_command(self) -> bool:
+        """Return whether this is the first telegram of a key press."""
+        return bool(self.status & 0x01)
+
+
+IR_KEYS = (
+    *(LoeweIrKey(0, number, f"Key {number}") for number in range(10)),
+    LoeweIrKey(0, 11, "MENU"),
+    LoeweIrKey(0, 12, "Power on/off"),
+    LoeweIrKey(0, 13, "Mute on/off"),
+    LoeweIrKey(0, 16, "Cursor right"),
+    LoeweIrKey(0, 17, "Cursor left"),
+    LoeweIrKey(0, 20, "Volume -"),
+    LoeweIrKey(0, 21, "Volume +"),
+    LoeweIrKey(0, 22, "TV on"),
+    LoeweIrKey(0, 23, "Program -"),
+    LoeweIrKey(0, 24, "Program +"),
+    LoeweIrKey(0, 25, "TV off"),
+    LoeweIrKey(0, 26, "Green key"),
+    LoeweIrKey(0, 27, "Red key"),
+    LoeweIrKey(0, 32, "Cursor up"),
+    LoeweIrKey(0, 33, "Cursor down"),
+    LoeweIrKey(0, 38, "OK key"),
+    LoeweIrKey(0, 40, "Blue key"),
+    LoeweIrKey(0, 43, "Yellow key"),
+    LoeweIrKey(0, 49, "HOME"),
+    LoeweIrKey(0, 53, "Radio mode"),
+    LoeweIrKey(0, 60, "TEXT"),
+    LoeweIrKey(0, 63, "BACK"),
+    LoeweIrKey(0, 64, "WEB / Sources"),
+    LoeweIrKey(0, 78, "EPG"),
+    LoeweIrKey(0, 79, "INFO"),
+    LoeweIrKey(0, 88, "PIP"),
+    LoeweIrKey(0, 90, "Favourite (=)"),
+    LoeweIrKey(0, 91, "DR+"),
+    LoeweIrKey(0, 114, "AV input"),
+    LoeweIrKey(0, 117, "AVS input"),
+    LoeweIrKey(0, 118, "PC IN input"),
+    LoeweIrKey(0, 119, "HDMI-1 input"),
+    LoeweIrKey(0, 121, "HDMI-2 input"),
+    LoeweIrKey(0, 122, "HDMI-3 input"),
+    LoeweIrKey(0, 123, "HDMI-4 input"),
+    LoeweIrKey(6, 41, "HDR: pause"),
+    LoeweIrKey(6, 50, "HDR: rewind"),
+    LoeweIrKey(6, 52, "HDR: fast forward"),
+    LoeweIrKey(6, 53, "HDR: play"),
+    LoeweIrKey(6, 54, "HDR: stop"),
+    LoeweIrKey(6, 55, "HDR: record"),
+    LoeweIrKey(27, 16, "Local + key"),
+    LoeweIrKey(27, 17, "Local - key"),
+    LoeweIrKey(27, 32, "Local M key"),
+    LoeweIrKey(27, 33, "Local R key"),
+)
+IR_KEYS_BY_VALUE = {key.value: key for key in IR_KEYS}
+
+
 def quoted(value: str) -> str:
     """Encode a Loewe string parameter."""
     if any(ord(char) < 32 and char not in "\r\n\t" for char in value):
@@ -78,6 +164,46 @@ def parse_notification(line: str) -> LoeweNotification | None:
         return LoeweNotification(parts[2], tuple(parts[3:]), line)
     if len(parts) == 5 and parts[0].lower() == "status":
         return LoeweNotification("status", tuple(parts[1:]), line)
+    if len(parts) == 5 and parts[0].lower() == "ir":
+        return LoeweNotification("ir", tuple(parts[1:]), line)
+    return None
+
+
+def _protocol_int(value: str) -> int:
+    """Decode a decimal or single-quote-prefixed hexadecimal number."""
+    if value.startswith("'"):
+        return int(value[1:], 16)
+    return int(value)
+
+
+def parse_ir(notification: LoeweNotification) -> LoeweIrEvent:
+    """Decode an IR notification into integer protocol fields."""
+    if notification.kind != "ir" or len(notification.values) != 4:
+        raise ValueError("Not a Loewe IR notification")
+    return LoeweIrEvent(*(_protocol_int(value) for value in notification.values))
+
+
+def entry_event_from_ir(
+    notification: LoeweNotification,
+    configured_key: str,
+    entry_point_id: int,
+) -> LoeweNotification | None:
+    """Map the configured key's first press telegram to an onEntry event."""
+    key = IR_KEYS_BY_VALUE.get(configured_key)
+    if key is None or entry_point_id not in (0, 1):
+        return None
+    try:
+        event = parse_ir(notification)
+    except ValueError:
+        return None
+    if (
+        event.is_first_command
+        and (event.system, event.subsystem, event.command)
+        == (key.system, key.subsystem, key.command)
+    ):
+        return LoeweNotification(
+            "onEntry", (str(entry_point_id),), notification.raw
+        )
     return None
 
 
@@ -208,6 +334,7 @@ class LoeweConnection:
         timeout: float = DEFAULT_TIMEOUT,
         reconnect_min: float = 1.0,
         reconnect_max: float = 30.0,
+        ir_notifications: bool = False,
     ) -> None:
         self._open_stream = open_stream
         self._on_notification = on_notification
@@ -215,6 +342,7 @@ class LoeweConnection:
         self._timeout = timeout
         self._reconnect_min = reconnect_min
         self._reconnect_max = reconnect_max
+        self._ir_notifications = ir_notifications
         self._command_lock = asyncio.Lock()
         self._runner: asyncio.Task[None] | None = None
         self._reader_task: asyncio.Task[None] | None = None
@@ -262,6 +390,14 @@ class LoeweConnection:
         async with self._command_lock:
             return [await self._exchange(payload) for payload in payloads]
 
+    async def set_ir_notifications(self, enabled: bool) -> None:
+        """Change the desired IR subscription and apply it when connected."""
+        if enabled == self._ir_notifications:
+            return
+        self._ir_notifications = enabled
+        if self.connected:
+            await self.execute(f"notify {1 if enabled else 0} ir")
+
     async def _run(self) -> None:
         delay = self._reconnect_min
         while not self._closed:
@@ -280,9 +416,14 @@ class LoeweConnection:
                     if not any(
                         line.lower().startswith("status ") for line in status_lines
                     ):
-                        raise ProtocolError("The endpoint did not return a Loewe status")
+                        raise ProtocolError(
+                            "The endpoint did not return a Loewe status"
+                        )
+                    notification_ids = (
+                        "status ir" if self._ir_notifications else "status"
+                    )
                     await self._exchange(
-                        encode("notify 1 status"),
+                        encode(f"notify 1 {notification_ids}"),
                         timeout=max(self._timeout, WAKEUP_TIMEOUT),
                     )
                 self._connected.set()

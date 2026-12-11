@@ -17,19 +17,23 @@ from .const import (
     CONF_ENTRY_POINT_ENABLED,
     CONF_ENTRY_POINT_MANAGED_SLOTS,
     CONF_ENTRY_POINT_NAME,
+    CONF_ENTRY_POINT_REMOTE_KEY,
     CONF_ENTRY_POINT_SLOT,
     DEFAULT_ENTRY_POINT_NAME,
     SIGNAL_EVENT,
     SIGNAL_UPDATE,
 )
 from .protocol import (
+    IR_KEYS_BY_VALUE,
     LoeweConnection,
     LoeweNotification,
     LoeweStatus,
     ProtocolError,
+    entry_event_from_ir,
     event_parameters,
     list_menu,
     message_dialog,
+    parse_ir,
     parse_status,
     quoted,
     single_entry_point,
@@ -54,14 +58,21 @@ class LoeweRuntime:
     _menu_commands: tuple[str, ...] | None = field(default=None, init=False)
     _menu_title: str = field(default="Home Assistant", init=False)
     _entry_point_commands: tuple[str, ...] = field(default=(), init=False)
+    _entry_point_id: int = field(default=0, init=False)
+    _remote_key: str = field(default="", init=False)
     _remove_state_listener: Callable[[], None] | None = field(default=None, init=False)
     _restore_task: asyncio.Task[None] | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
         """Create the transport-independent protocol session."""
         self._entry_point_commands = _entry_point_commands(self.entry.options)
+        self._entry_point_id = _entry_point_id(self.entry.options)
+        self._remote_key = _remote_key(self.entry.options)
         self.client = LoeweConnection(
-            self.transport.open, self._on_notification, self._on_connection
+            self.transport.open,
+            self._on_notification,
+            self._on_connection,
+            ir_notifications=bool(self._remote_key),
         )
 
     async def start(self) -> None:
@@ -171,17 +182,34 @@ class LoeweRuntime:
     ) -> None:
         """Apply persisted options now, or defer them until OSD is available."""
         commands = _entry_point_commands(options)
-        if commands == self._entry_point_commands:
+        entry_point_id = _entry_point_id(options)
+        remote_key = _remote_key(options)
+        commands_changed = commands != self._entry_point_commands
+        remote_key_changed = remote_key != self._remote_key
+        if not commands_changed and not remote_key_changed:
             return
         previous_commands = self._entry_point_commands
+        previous_entry_point_id = self._entry_point_id
+        previous_remote_key = self._remote_key
         self._entry_point_commands = commands
-        if self.connected and self.status is not None and self.status.osd_available:
-            try:
+        self._entry_point_id = entry_point_id
+        self._remote_key = remote_key
+        try:
+            if remote_key_changed:
+                await self.client.set_ir_notifications(bool(remote_key))
+            if (
+                commands_changed
+                and self.connected
+                and self.status is not None
+                and self.status.osd_available
+            ):
                 await self.client.execute(*commands)
-            except (OSError, TimeoutError, ProtocolError):
-                if not retain_on_error:
-                    self._entry_point_commands = previous_commands
-                raise
+        except (OSError, TimeoutError, ProtocolError):
+            if not retain_on_error:
+                self._entry_point_commands = previous_commands
+                self._entry_point_id = previous_entry_point_id
+                self._remote_key = previous_remote_key
+            raise
 
     @callback
     def _on_entity_state(self, _event: Event[EventStateChangedData]) -> None:
@@ -202,6 +230,25 @@ class LoeweRuntime:
 
     @callback
     def _on_notification(self, notification: LoeweNotification) -> None:
+        event_source: str | None = None
+        ir_data: dict[str, object] = {}
+        if notification.kind == "ir":
+            entry_notification = entry_event_from_ir(
+                notification, self._remote_key, self._entry_point_id
+            )
+            if entry_notification is None:
+                return
+            ir_event = parse_ir(notification)
+            notification = entry_notification
+            event_source = "remote_key"
+            ir_data = {
+                "ir_system": ir_event.system,
+                "ir_subsystem": ir_event.subsystem,
+                "ir_command": ir_event.command,
+            }
+        elif notification.kind == "onEntry":
+            event_source = "loewe_menu"
+
         parameters = event_parameters(notification)
         if notification.kind == "status":
             old_osd_available = self.status.osd_available if self.status else False
@@ -218,7 +265,10 @@ class LoeweRuntime:
         event_data: dict[str, object] = {
             "values": list(notification.values),
             **parameters,
+            **ir_data,
         }
+        if event_source is not None:
+            event_data["source"] = event_source
         if self.bound_entity_ids and self.selected < len(self.bound_entity_ids):
             event_data["entity_id"] = self.bound_entity_ids[self.selected]
             event_data["selected"] = self.selected
@@ -272,3 +322,20 @@ def _entry_point_commands(options: Mapping[str, object]) -> tuple[str, ...]:
         str(options.get(CONF_ENTRY_POINT_DESCRIPTION, "")),
         sorted(managed_slots),
     )
+
+
+def _entry_point_id(options: Mapping[str, object]) -> int:
+    """Return a valid configured entry-point ID."""
+    try:
+        entry_point_id = int(options.get(CONF_ENTRY_POINT_SLOT, 0))
+    except (TypeError, ValueError):
+        return 0
+    return entry_point_id if entry_point_id in (0, 1) else 0
+
+
+def _remote_key(options: Mapping[str, object]) -> str:
+    """Return the active remote shortcut, or empty when the entry is disabled."""
+    if not bool(options.get(CONF_ENTRY_POINT_ENABLED, False)):
+        return ""
+    value = str(options.get(CONF_ENTRY_POINT_REMOTE_KEY, ""))
+    return value if value in IR_KEYS_BY_VALUE else ""

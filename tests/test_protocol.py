@@ -11,15 +11,18 @@ protocol = runpy.run_path(
 )
 LoeweConnection = protocol["LoeweConnection"]
 ProtocolError = protocol["ProtocolError"]
+IR_KEYS = protocol["IR_KEYS"]
+encode = protocol["encode"]
 entry_point = protocol["entry_point"]
+entry_event_from_ir = protocol["entry_event_from_ir"]
+event_parameters = protocol["event_parameters"]
 list_menu = protocol["list_menu"]
 message_dialog = protocol["message_dialog"]
+parse_ir = protocol["parse_ir"]
 parse_notification = protocol["parse_notification"]
 parse_status = protocol["parse_status"]
-single_entry_point = protocol["single_entry_point"]
-encode = protocol["encode"]
-event_parameters = protocol["event_parameters"]
 quoted = protocol["quoted"]
+single_entry_point = protocol["single_entry_point"]
 
 
 class ProtocolTest(unittest.IsolatedAsyncioTestCase):
@@ -61,6 +64,9 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
                             continue
                         writer.write(self.status_reply)
                     case "notify 1 status":
+                        await asyncio.sleep(self.notify_delay)
+                        writer.write(b"status tv off pipoff recoff\r\n>")
+                    case "notify 1 status ir":
                         await asyncio.sleep(self.notify_delay)
                         writer.write(b"status tv off pipoff recoff\r\n>")
                     case "version":
@@ -112,6 +118,15 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         await self.connection.start()
         self.assertTrue(self.connection.connected)
         self.assertEqual(self.commands[:3], ["", "status", "notify 1 status"])
+
+    async def test_ir_subscription_is_restored_and_can_be_changed(self):
+        await self.connection.set_ir_notifications(True)
+        await self.connection.start()
+        self.assertEqual(self.commands[:3], ["", "status", "notify 1 status ir"])
+        await self.connection.set_ir_notifications(False)
+        self.assertEqual(self.commands[-1], "notify 0 ir")
+        await self.connection.set_ir_notifications(True)
+        self.assertEqual(self.commands[-1], "notify 1 ir")
 
     async def test_bootstrap_accepts_observed_lf_cr_line_ending(self):
         self.status_reply = b"status tv off pipoff recoff \n\r>"
@@ -226,7 +241,10 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(status.osd_available)
         event = parse_notification("dmenu event onKey ok")
         self.assertEqual((event.kind, event.values), ("onKey", ("ok",)))
-        self.assertIsNone(parse_notification("ir 0 0 38 3"))
+        ir_event = parse_notification("ir 0 0 38 3")
+        self.assertEqual(
+            (ir_event.kind, ir_event.values), ("ir", ("0", "0", "38", "3"))
+        )
 
     def test_dynamic_menu_events_have_typed_parameters(self):
         self.assertEqual(
@@ -249,6 +267,24 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
             event_parameters(parse_notification("dmenu event onSelect -1")),
             {},
         )
+
+    def test_appendix_ir_key_first_press_maps_to_entry_event(self):
+        self.assertEqual(len(IR_KEYS), 55)
+        self.assertEqual(len({key.value for key in IR_KEYS}), len(IR_KEYS))
+        press = parse_notification("ir 0 0 49 3")
+        mapped = entry_event_from_ir(press, "0:0:49", 1)
+        self.assertEqual((mapped.kind, mapped.values), ("onEntry", ("1",)))
+        self.assertTrue(parse_ir(press).is_first_command)
+
+        hexadecimal_press = parse_notification("ir 0 0 49 '03")
+        self.assertTrue(parse_ir(hexadecimal_press).is_first_command)
+        for status in (0, 2, 6, 8):
+            with self.subTest(status=status):
+                repeat_or_release = parse_notification(f"ir 0 0 49 {status}")
+                self.assertIsNone(
+                    entry_event_from_ir(repeat_or_release, "0:0:49", 1)
+                )
+        self.assertIsNone(entry_event_from_ir(press, "0:0:11", 1))
 
 
 if __name__ == "__main__":

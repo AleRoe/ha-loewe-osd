@@ -16,6 +16,7 @@ CONF_ENTRY_POINT_SLOT = "entry_point_slot"
 CONF_ENTRY_POINT_NAME = "entry_point_name"
 CONF_ENTRY_POINT_DESCRIPTION = "entry_point_description"
 CONF_ENTRY_POINT_MANAGED_SLOTS = "entry_point_managed_slots"
+CONF_ENTRY_POINT_REMOTE_KEY = "entry_point_remote_key"
 
 TRANSPORT_SERIAL = "serial"
 TRANSPORT_ESPHOME = "esphome"
