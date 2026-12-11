@@ -12,6 +12,9 @@ MAX_RESPONSE_BYTES = 256
 MAX_DIAGNOSTIC_BYTES = 256
 DEFAULT_TIMEOUT = 5.0
 WAKEUP_TIMEOUT = 15.0
+IR_RECEIVER_DISABLE_COMMAND = "ir 0 0 0 16"
+IR_RECEIVER_ENABLE_COMMAND = "ir 0 0 0 0"
+MENU_IR_COMMANDS = frozenset({32, 33, 38, 63})
 
 OpenStream = Callable[[], Awaitable[tuple[asyncio.StreamReader, asyncio.StreamWriter]]]
 
@@ -175,6 +178,20 @@ def parse_ir(notification: LoeweNotification) -> LoeweIrEvent:
     if notification.kind != "ir" or len(notification.values) != 4:
         raise ValueError("Not a Loewe IR notification")
     return LoeweIrEvent(*(_protocol_int(value) for value in notification.values))
+
+
+def menu_ir_passthrough(event: LoeweIrEvent) -> str | None:
+    """Return a simulated IR command for keys used by the current menu."""
+    if (
+        event.system != 0
+        or event.subsystem != 0
+        or event.command not in MENU_IR_COMMANDS
+    ):
+        return None
+    # Physical IR notifications can carry bit 4 to indicate that the receiver
+    # is disabled. It must not be sent back as part of the simulated key event.
+    status = event.status & 0x0F
+    return f"ir {event.system} {event.subsystem} {event.command} {status}"
 
 
 def entry_event_from_ir(

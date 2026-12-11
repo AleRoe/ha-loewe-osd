@@ -28,6 +28,8 @@ from .const import (
     SIGNAL_UPDATE,
 )
 from .protocol import (
+    IR_RECEIVER_DISABLE_COMMAND,
+    IR_RECEIVER_ENABLE_COMMAND,
     IR_KEYS_BY_VALUE,
     LoeweConnection,
     LoeweNotification,
@@ -36,6 +38,7 @@ from .protocol import (
     entry_event_from_ir,
     event_parameters,
     list_menu,
+    menu_ir_passthrough,
     message_dialog,
     parse_ir,
     parse_status,
@@ -68,6 +71,10 @@ class LoeweRuntime:
     _configured_menu_title: str = field(default=DEFAULT_MENU_TITLE, init=False)
     _configured_menu_entity_ids: tuple[str, ...] = field(default=(), init=False)
     _configured_menu_active: bool = field(default=False, init=False)
+    _menu_ir_locked: bool = field(default=False, init=False)
+    _menu_ir_control_lock: asyncio.Lock = field(
+        default_factory=asyncio.Lock, init=False
+    )
     _remove_state_listener: Callable[[], None] | None = field(default=None, init=False)
     _restore_task: asyncio.Task[None] | None = field(default=None, init=False)
 
@@ -87,6 +94,9 @@ class LoeweRuntime:
     async def start(self) -> None:
         """Connect and begin receiving notifications."""
         await self.client.start()
+        # Recover defensively if a previous process ended while it owned the
+        # temporary receiver lock.
+        await self.client.execute(IR_RECEIVER_ENABLE_COMMAND)
 
     async def close(self) -> None:
         """Stop listeners and close the connection."""
@@ -95,6 +105,12 @@ class LoeweRuntime:
             self._remove_state_listener = None
         if self._restore_task is not None:
             self._restore_task.cancel()
+        try:
+            await self._release_menu_ir()
+        except (OSError, TimeoutError, ProtocolError) as err:
+            _LOGGER.warning(
+                "Could not re-enable Loewe IR receiver while unloading: %s", err
+            )
         await self.client.close()
 
     async def show_message(self, message: str) -> None:
@@ -102,6 +118,7 @@ class LoeweRuntime:
         self._clear_entity_binding()
         self._configured_menu_active = False
         self._menu_commands = None
+        await self._release_menu_ir()
         await self.client.execute(f"msg {quoted(message)}")
 
     async def clear_message(self) -> None:
@@ -117,7 +134,7 @@ class LoeweRuntime:
         self.selected = 0
         self._menu_title = title
         self._menu_commands = list_menu(title, items)
-        await self.client.execute(*self._menu_commands)
+        await self._open_dynamic_menu(self._menu_commands)
 
     async def show_entity_menu(
         self,
@@ -151,7 +168,7 @@ class LoeweRuntime:
         commands = list_menu(self._menu_title, rows, selected=self.selected)
         self._menu_commands = commands
         if open_menu:
-            await self.client.execute(*commands)
+            await self._open_dynamic_menu(commands)
         else:
             await self.client.execute(*commands[1:-2], "dmenu status update")
 
@@ -160,14 +177,69 @@ class LoeweRuntime:
         self._clear_entity_binding()
         self._configured_menu_active = False
         self._menu_commands = message_dialog(title, message, ok_label=ok_label)
-        await self.client.execute(*self._menu_commands)
+        await self._open_dynamic_menu(self._menu_commands)
+
+    async def _open_dynamic_menu(self, commands: Sequence[str]) -> None:
+        """Open a menu and then take temporary ownership of remote IR input."""
+        await self.client.execute(*commands)
+        try:
+            await self._capture_menu_ir()
+        except (OSError, TimeoutError, ProtocolError):
+            # Never leave an interactive menu visible when input filtering
+            # could not be established.
+            try:
+                await self.client.execute("dmenu status close", "dmenu undefine")
+            finally:
+                self._menu_commands = None
+                self._clear_entity_binding()
+                self._configured_menu_active = False
+            raise
+
+    async def _capture_menu_ir(self) -> None:
+        """Disable physical IR handling and receive keys over the interface."""
+        async with self._menu_ir_control_lock:
+            if self._menu_ir_locked:
+                return
+            await self.client.set_ir_notifications(True)
+            try:
+                await self.client.execute(IR_RECEIVER_DISABLE_COMMAND)
+            except (OSError, TimeoutError, ProtocolError):
+                await self.client.set_ir_notifications(bool(self._remote_key))
+                raise
+            self._menu_ir_locked = True
+
+    async def _release_menu_ir(self) -> None:
+        """Restore normal remote control handling after the menu closes."""
+        async with self._menu_ir_control_lock:
+            if not self._menu_ir_locked:
+                return
+            await self.client.execute(IR_RECEIVER_ENABLE_COMMAND)
+            self._menu_ir_locked = False
+            await self.client.set_ir_notifications(bool(self._remote_key))
+
+    async def _async_release_menu_ir(self) -> None:
+        """Restore IR handling and contain callback task failures."""
+        try:
+            await self._release_menu_ir()
+        except (OSError, TimeoutError, ProtocolError) as err:
+            _LOGGER.warning("Could not re-enable Loewe IR receiver: %s", err)
+
+    async def _async_forward_menu_ir(self, command: str) -> None:
+        """Forward one menu-relevant physical key through the control link."""
+        try:
+            await self.client.execute(command)
+        except (OSError, TimeoutError, ProtocolError) as err:
+            _LOGGER.warning("Could not forward Loewe OSD key: %s", err)
 
     async def close_menu(self) -> None:
         """Close and undefine the current dynamic menu."""
         self._menu_commands = None
         self._clear_entity_binding()
         self._configured_menu_active = False
-        await self.client.execute("dmenu status close", "dmenu undefine")
+        try:
+            await self.client.execute("dmenu status close", "dmenu undefine")
+        finally:
+            await self._release_menu_ir()
 
     def _clear_entity_binding(self) -> None:
         """Stop following an entity-bound menu."""
@@ -285,6 +357,10 @@ class LoeweRuntime:
     @callback
     def _on_connection(self, connected: bool) -> None:
         self.connected = connected
+        if not connected:
+            # The physical receiver state is unknown after a lost connection.
+            # Reconnect recovery enables it before restoring a menu.
+            self._menu_ir_locked = False
         if connected and self.status is not None and self.status.osd_available:
             self._schedule_restore()
         async_dispatcher_send(self.hass, SIGNAL_UPDATE, self.entry.entry_id)
@@ -294,12 +370,26 @@ class LoeweRuntime:
         event_source: str | None = None
         ir_data: dict[str, object] = {}
         if notification.kind == "ir":
+            try:
+                ir_event = parse_ir(notification)
+            except ValueError:
+                _LOGGER.debug(
+                    "Ignoring invalid Loewe IR event: %s", notification.raw
+                )
+                return
+            if self._menu_ir_locked:
+                command = menu_ir_passthrough(ir_event)
+                if command is not None and self._menu_commands is not None:
+                    self.hass.async_create_task(
+                        self._async_forward_menu_ir(command),
+                        "Forward Loewe OSD key",
+                    )
+                return
             entry_notification = entry_event_from_ir(
                 notification, self._remote_key, self._entry_point_id
             )
             if entry_notification is None:
                 return
-            ir_event = parse_ir(notification)
             notification = entry_notification
             event_source = "remote_key"
             ir_data = {
@@ -316,6 +406,11 @@ class LoeweRuntime:
             self.status = parse_status(notification)
             if self.status.osd_available and not old_osd_available:
                 self._schedule_restore()
+            elif not self.status.osd_available and self._menu_ir_locked:
+                self.hass.async_create_task(
+                    self._async_release_menu_ir(),
+                    "Restore Loewe remote control in standby",
+                )
         elif notification.kind == "onSelect":
             selected_index = parameters.get("selected_index")
             if isinstance(selected_index, int):
@@ -326,6 +421,10 @@ class LoeweRuntime:
             self._menu_commands = None
             self._clear_entity_binding()
             self._configured_menu_active = False
+            self.hass.async_create_task(
+                self._async_release_menu_ir(),
+                "Restore Loewe remote control",
+            )
 
         if (
             notification.kind == "onEntry"
@@ -364,12 +463,14 @@ class LoeweRuntime:
     async def _restore_osd(self) -> None:
         """Restore entry points and the last open menu after standby."""
         try:
+            await self.client.execute(IR_RECEIVER_ENABLE_COMMAND)
+            self._menu_ir_locked = False
             if self._entry_point_commands:
                 await self.client.execute(*self._entry_point_commands)
             if self.bound_entity_ids:
                 await self._refresh_entity_menu(open_menu=True)
             elif self._menu_commands is not None:
-                await self.client.execute(*self._menu_commands)
+                await self._open_dynamic_menu(self._menu_commands)
         except (OSError, TimeoutError, ProtocolError) as err:
             _LOGGER.debug("Loewe OSD restoration deferred: %s", err)
 

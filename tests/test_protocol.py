@@ -12,11 +12,14 @@ protocol = runpy.run_path(
 LoeweConnection = protocol["LoeweConnection"]
 ProtocolError = protocol["ProtocolError"]
 IR_KEYS = protocol["IR_KEYS"]
+IR_RECEIVER_DISABLE_COMMAND = protocol["IR_RECEIVER_DISABLE_COMMAND"]
+IR_RECEIVER_ENABLE_COMMAND = protocol["IR_RECEIVER_ENABLE_COMMAND"]
 encode = protocol["encode"]
 entry_point = protocol["entry_point"]
 entry_event_from_ir = protocol["entry_event_from_ir"]
 event_parameters = protocol["event_parameters"]
 list_menu = protocol["list_menu"]
+menu_ir_passthrough = protocol["menu_ir_passthrough"]
 message_dialog = protocol["message_dialog"]
 parse_ir = protocol["parse_ir"]
 parse_notification = protocol["parse_notification"]
@@ -289,6 +292,34 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         other_subsystem = parse_notification("ir 0 27 49 3")
         mapped = entry_event_from_ir(other_subsystem, "0:0:49", 1)
         self.assertEqual((mapped.kind, mapped.values), ("onEntry", ("1",)))
+
+    def test_only_menu_keys_are_forwarded_while_ir_receiver_is_disabled(self):
+        self.assertEqual(IR_RECEIVER_DISABLE_COMMAND, "ir 0 0 0 16")
+        self.assertEqual(IR_RECEIVER_ENABLE_COMMAND, "ir 0 0 0 0")
+        for command in (32, 33, 38, 63):
+            for received_status, forwarded_status in (
+                (19, 3),
+                (16, 0),
+                (18, 2),
+                (22, 6),
+                (24, 8),
+            ):
+                with self.subTest(command=command, status=received_status):
+                    event = parse_ir(
+                        parse_notification(
+                            f"ir 0 0 {command} {received_status}"
+                        )
+                    )
+                    self.assertEqual(
+                        menu_ir_passthrough(event),
+                        f"ir 0 0 {command} {forwarded_status}",
+                    )
+        self.assertIsNone(
+            menu_ir_passthrough(parse_ir(parse_notification("ir 0 0 21 3")))
+        )
+        self.assertIsNone(
+            menu_ir_passthrough(parse_ir(parse_notification("ir 0 27 32 3")))
+        )
 
 
 if __name__ == "__main__":

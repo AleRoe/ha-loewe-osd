@@ -55,6 +55,13 @@ Assistant entities. Activating the configured television entry point or its
 remote shortcut opens a two-column menu containing each entity's friendly name
 and live state. Closing the menu stops its state listener. The OK key continues
 to emit an event only; this initial version does not control the selected entity.
+While a dynamic menu is open, the integration temporarily disables direct
+physical-remote handling with the protocol's IR receiver status bit and forwards
+only cursor up/down, OK, and BACK through the control interface. Normal remote
+handling is restored when the menu closes, during unload, and before reconnect
+recovery. Loewe also suppresses the television's local front keys while this
+temporary receiver lock is active. The EEPROM-persistent `config ir` setting is
+intentionally not changed.
 
 ### Local or USB serial
 

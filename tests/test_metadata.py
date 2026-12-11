@@ -90,6 +90,9 @@ class MetadataTest(unittest.TestCase):
         self.assertIn('notification.kind == "onEntry"', runtime_text)
         self.assertIn("self._async_open_configured_menu()", runtime_text)
         self.assertIn('notification.kind == "onClose"', runtime_text)
+        self.assertIn("IR_RECEIVER_DISABLE_COMMAND", runtime_text)
+        self.assertIn("IR_RECEIVER_ENABLE_COMMAND", runtime_text)
+        self.assertIn("menu_ir_passthrough(ir_event)", runtime_text)
 
     def test_state_writing_dispatcher_handlers_are_callbacks(self):
         """Prevent dispatcher handlers from running in executor threads."""
