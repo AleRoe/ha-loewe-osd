@@ -34,6 +34,8 @@ class MetadataTest(unittest.TestCase):
         self.assertEqual(manifest["iot_class"], "local_push")
         self.assertIn("usb", manifest["dependencies"])
         self.assertEqual(manifest["requirements"], ["serialx>=1.15.1"])
+        self.assertEqual(hacs["name"], manifest["name"])
+        self.assertNotIn("content_in_root", hacs)
         self.assertEqual(hacs["homeassistant"], "2026.12.1")
 
     def test_local_brand_assets(self):
@@ -42,14 +44,21 @@ class MetadataTest(unittest.TestCase):
         for filename, expected_size in {
             "icon.png": (256, 256),
             "icon@2x.png": (512, 512),
-            "logo.png": (256, 256),
-            "logo@2x.png": (512, 512),
+            "logo.png": (512, 163),
+            "logo@2x.png": (1024, 326),
+            "dark_icon.png": (256, 256),
+            "dark_icon@2x.png": (512, 512),
+            "dark_logo.png": (512, 163),
+            "dark_logo@2x.png": (1024, 326),
         }.items():
             with self.subTest(filename=filename):
                 data = (brand / filename).read_bytes()
                 self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
                 self.assertEqual(struct.unpack(">II", data[16:24]), expected_size)
-                self.assertEqual(data[25], 6, "brand asset must use RGBA color")
+                color_type = data[25]
+                self.assertIn(color_type, {3, 6})
+                if color_type == 3:
+                    self.assertIn(b"tRNS", data, "indexed PNG must be transparent")
 
     def test_every_action_has_translation_and_icon(self):
         services_text = (COMPONENT / "services.yaml").read_text(encoding="utf-8")

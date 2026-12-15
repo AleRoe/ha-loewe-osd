@@ -1,6 +1,6 @@
 {
   "domain": "loewe_osd",
-  "name": "Loewe OSD",
+  "name": "Loewe TV OSD Menu",
   "categories": ["media_entertainment.tv_streaming"],
   "codeowners": ["@AleRoe"],
   "config_flow": true,

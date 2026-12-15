@@ -16,7 +16,7 @@ Home Assistant flow tests cover all lines and recovery paths in `config_flow.py`
 | --- | --- | --- |
 | `action-setup` | Done | `async_setup` calls the callback-based registrar in `services.py`; unloaded-entry calls raise `ServiceValidationError`. |
 | `appropriate-polling` | Exempt | The manifest declares `local_push`; the integration does not poll. |
-| `brands` | Done | `brand/` contains transparent 256 px and 512 px icon and logo assets, with automated PNG metadata checks. |
+| `brands` | Done | `brand/` contains the light and dark Loewe icon and logo assets at standard and 2× resolutions, with automated PNG metadata checks. |
 | `common-modules` | Done | Shared entity behavior is in `entity.py`; the push design does not use a coordinator. |
 | `config-flow` | Done | `manifest.json` enables the UI flow; fields are translated, described, and use selectors. |
 | `config-flow-test-coverage` | Done | Official Home Assistant fixtures drive user and options flows through success, every mapped failure, recovery, and duplicate rejection; CI enforces 100% line coverage. |

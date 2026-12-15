@@ -23,6 +23,12 @@ especially chapter 8.4.17.
 
 The integration does not use a cloud service.
 
+The Loewe icon and wordmark assets are sourced from the
+[Home Assistant brands repository](https://github.com/home-assistant/brands/tree/master/custom_integrations/loewe),
+matching the branding used by the `loewe` custom integration. LOEWE is a
+trademark of its respective owner; its use here identifies the supported
+product and does not imply endorsement.
+
 ## Requirements
 
 - Home Assistant 2026.12.1 or later, as declared in `hacs.json`.
