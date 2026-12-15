@@ -29,6 +29,8 @@ class MetadataTest(unittest.TestCase):
         self.assertEqual(manifest["domain"], "loewe_osd")
         self.assertTrue(manifest["config_flow"])
         self.assertTrue(manifest["single_config_entry"])
+        self.assertEqual(manifest["categories"], ["media_entertainment.tv_streaming"])
+        self.assertEqual(manifest["codeowners"], ["@AleRoe"])
         self.assertEqual(manifest["iot_class"], "local_push")
         self.assertIn("usb", manifest["dependencies"])
         self.assertEqual(manifest["requirements"], ["serialx==1.15.1"])
