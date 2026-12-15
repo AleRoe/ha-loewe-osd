@@ -16,7 +16,6 @@ class MetadataTest(unittest.TestCase):
         for path in [
             ROOT / "hacs.json",
             COMPONENT / "manifest.json",
-            COMPONENT / "strings.json",
             COMPONENT / "translations" / "en.json",
             COMPONENT / "icons.json",
         ]:
@@ -79,14 +78,6 @@ class MetadataTest(unittest.TestCase):
         self.assertIn("ServiceValidationError", services_text)
         self.assertNotIn("async_register", init_text)
 
-    def test_config_error_translations_match_strings(self):
-        strings = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
-        translations = json.loads(
-            (COMPONENT / "translations" / "en.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(strings["config"]["error"], translations["config"]["error"])
-        self.assertEqual(strings["options"], translations["options"])
-
     def test_choice_lists_use_dropdowns(self):
         """Use dropdowns for serial, slot, and remote-key choices."""
         config_flow_text = (COMPONENT / "config_flow.py").read_text(encoding="utf-8")
@@ -126,8 +117,10 @@ class MetadataTest(unittest.TestCase):
         self.assertNotIn("CONF_TRANSPORT", config_flow_text)
         self.assertNotIn('default="/dev/ttyAMA10"', config_flow_text)
 
-        strings = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
-        descriptions = strings["config"]["step"]["serial"]["data_description"]
+        translations = json.loads(
+            (COMPONENT / "translations" / "en.json").read_text(encoding="utf-8")
+        )
+        descriptions = translations["config"]["step"]["serial"]["data_description"]
         self.assertEqual(
             set(descriptions), {"device", "baudrate", "parity", "stopbits"}
         )
