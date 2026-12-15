@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import (
@@ -15,7 +15,8 @@ from homeassistant.core import (
     State,
     callback,
 )
-from homeassistant.helpers import area_registry as ar, entity_registry as er
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.translation import async_translate_state
@@ -36,9 +37,9 @@ from .const import (
     SIGNAL_UPDATE,
 )
 from .protocol import (
+    IR_KEYS_BY_VALUE,
     IR_RECEIVER_DISABLE_COMMAND,
     IR_RECEIVER_ENABLE_COMMAND,
-    IR_KEYS_BY_VALUE,
     LoeweConnection,
     LoeweNotification,
     LoeweStatus,
@@ -134,9 +135,7 @@ class LoeweRuntime:
         """Close a simple message."""
         await self.client.execute("msg")
 
-    async def show_menu(
-        self, title: str, items: Sequence[Sequence[str]]
-    ) -> None:
+    async def show_menu(self, title: str, items: Sequence[Sequence[str]]) -> None:
         """Open and remember a list menu for standby restoration."""
         self._clear_entity_binding()
         self._configured_menu_active = False
@@ -221,7 +220,7 @@ class LoeweRuntime:
         await self.client.execute(*commands)
         try:
             await self._capture_menu_ir()
-        except (OSError, TimeoutError, ProtocolError):
+        except OSError, TimeoutError, ProtocolError:
             # Never leave an interactive menu visible when input filtering
             # could not be established.
             try:
@@ -240,7 +239,7 @@ class LoeweRuntime:
             await self.client.set_ir_notifications(True)
             try:
                 await self.client.execute(IR_RECEIVER_DISABLE_COMMAND)
-            except (OSError, TimeoutError, ProtocolError):
+            except OSError, TimeoutError, ProtocolError:
                 await self.client.set_ir_notifications(bool(self._remote_key))
                 raise
             self._menu_ir_locked = True
@@ -295,9 +294,8 @@ class LoeweRuntime:
             **self.entry.options,
             CONF_ENTRY_POINT_ENABLED: name is not None,
             CONF_ENTRY_POINT_SLOT: entry_id,
-            CONF_ENTRY_POINT_NAME: name or self.entry.options.get(
-                CONF_ENTRY_POINT_NAME, DEFAULT_ENTRY_POINT_NAME
-            ),
+            CONF_ENTRY_POINT_NAME: name
+            or self.entry.options.get(CONF_ENTRY_POINT_NAME, DEFAULT_ENTRY_POINT_NAME),
             CONF_ENTRY_POINT_DESCRIPTION: description,
             CONF_ENTRY_POINT_MANAGED_SLOTS: sorted(managed_slots),
         }
@@ -374,7 +372,7 @@ class LoeweRuntime:
                 and self.status.osd_available
             ):
                 await self.client.execute(*commands)
-        except (OSError, TimeoutError, ProtocolError):
+        except OSError, TimeoutError, ProtocolError:
             if not retain_on_error:
                 self._entry_point_commands = previous_commands
                 self._entry_point_id = previous_entry_point_id
@@ -410,9 +408,7 @@ class LoeweRuntime:
             try:
                 ir_event = parse_ir(notification)
             except ValueError:
-                _LOGGER.debug(
-                    "Ignoring invalid Loewe IR event: %s", notification.raw
-                )
+                _LOGGER.debug("Ignoring invalid Loewe IR event: %s", notification.raw)
                 return
             if self._menu_ir_locked:
                 command = menu_ir_passthrough(ir_event)
@@ -542,7 +538,7 @@ def _entry_point_id(options: Mapping[str, object]) -> int:
     """Return a valid configured entry-point ID."""
     try:
         entry_point_id = int(options.get(CONF_ENTRY_POINT_SLOT, 0))
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return 0
     return entry_point_id if entry_point_id in (0, 1) else 0
 

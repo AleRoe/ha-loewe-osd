@@ -1,7 +1,7 @@
 {
   "domain": "loewe_osd",
   "name": "Loewe OSD",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "documentation": "https://github.com/AleRoe/ha-loewe-osd",
   "issue_tracker": "https://github.com/AleRoe/ha-loewe-osd/issues",
   "config_flow": true,
@@ -9,6 +9,6 @@
   "integration_type": "device",
   "iot_class": "local_push",
   "dependencies": ["usb"],
-  "requirements": ["serialx[esphome]==1.15.1"],
+  "requirements": ["serialx==1.15.1"],
   "loggers": ["serialx"]
 }

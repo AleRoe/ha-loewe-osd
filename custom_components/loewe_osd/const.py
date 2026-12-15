@@ -3,14 +3,10 @@
 DOMAIN = "loewe_osd"
 PLATFORMS = ["binary_sensor", "event", "sensor"]
 
-CONF_TRANSPORT = "transport"
 CONF_DEVICE = "device"
 CONF_BAUDRATE = "baudrate"
 CONF_PARITY = "parity"
 CONF_STOPBITS = "stopbits"
-CONF_HOST = "host"
-CONF_PORT = "port"
-CONF_AUTH_KEY = "auth_key"
 CONF_ENTRY_POINT_ENABLED = "entry_point_enabled"
 CONF_ENTRY_POINT_SLOT = "entry_point_slot"
 CONF_ENTRY_POINT_NAME = "entry_point_name"
@@ -22,13 +18,10 @@ CONF_MENU_TITLE = "menu_title"
 CONF_MENU_ENTITY_IDS = "menu_entity_ids"
 
 TRANSPORT_SERIAL = "serial"
-TRANSPORT_ESPHOME = "esphome"
-TRANSPORT_GLOBAL_CACHE = "global_cache"
 
 DEFAULT_BAUDRATE = 9600
 DEFAULT_PARITY = "N"
 DEFAULT_STOPBITS = 1
-DEFAULT_GLOBAL_CACHE_PORT = 4999
 DEFAULT_ENTRY_POINT_NAME = "Home Assistant"
 DEFAULT_MENU_TITLE = "Home Assistant"
 

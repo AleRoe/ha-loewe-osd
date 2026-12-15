@@ -1,10 +1,10 @@
 """Exercise framing, events, recovery, and menu builders without a TV."""
 
 import asyncio
-from functools import partial
-from pathlib import Path
 import runpy
 import unittest
+from functools import partial
+from pathlib import Path
 
 protocol = runpy.run_path(
     str(Path(__file__).resolve().parents[1] / "custom_components/loewe_osd/protocol.py")
@@ -77,8 +77,7 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
                         writer.write(b"version V4.1.1\r\n>")
                     case "dmenu status open":
                         writer.write(
-                            b"dmenu event onOpen\r\n>"
-                            b"dmenu event onSelect 1\r\n>"
+                            b"dmenu event onOpen\r\n>dmenu event onSelect 1\r\n>"
                         )
                     case "dmenu status close":
                         writer.write(b"dmenu event onClose\r\n>")
@@ -89,7 +88,7 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
                     case _:
                         writer.write(b">")
                 await writer.drain()
-        except (asyncio.IncompleteReadError, ConnectionError):
+        except asyncio.IncompleteReadError, ConnectionError:
             pass
         finally:
             writer.close()
@@ -194,21 +193,15 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.notify_delay = 1.1
         await self.connection.start()
         self.assertTrue(self.connection.connected)
-        self.assertEqual(
-            self.commands[:3], ["", "status", "notify 1 status"]
-        )
+        self.assertEqual(self.commands[:3], ["", "status", "notify 1 status"])
 
     async def test_validate_entire_batch_before_writing(self):
         with self.assertRaises(ValueError):
-            await self.connection.execute(
-                *list_menu("Home", [("é" * 130, "", "")])
-            )
+            await self.connection.execute(*list_menu("Home", [("é" * 130, "", "")]))
         self.assertEqual(self.commands, [])
 
     def test_text_escaping_and_line_limit(self):
-        self.assertEqual(
-            encode("msg " + quoted('a"\\\nb')), b'msg "a\\"\\\\\\nb"\r'
-        )
+        self.assertEqual(encode("msg " + quoted('a"\\\nb')), b'msg "a\\"\\\\\\nb"\r')
         self.assertEqual(len(encode("x" * 255)), 256)
         with self.assertRaises(ValueError):
             encode("x" * 256)
@@ -259,9 +252,7 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         )
 
     def test_parse_status_and_events(self):
-        status = parse_status(
-            parse_notification("status standby off pipoff recoff")
-        )
+        status = parse_status(parse_notification("status standby off pipoff recoff"))
         self.assertEqual(status.power_mode, "standby")
         self.assertFalse(status.osd_available)
         event = parse_notification("dmenu event onKey ok")
@@ -307,9 +298,7 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         for status in (0, 2, 6, 8):
             with self.subTest(status=status):
                 repeat_or_release = parse_notification(f"ir 0 0 49 {status}")
-                self.assertIsNone(
-                    entry_event_from_ir(repeat_or_release, "0:0:49", 1)
-                )
+                self.assertIsNone(entry_event_from_ir(repeat_or_release, "0:0:49", 1))
         self.assertIsNone(entry_event_from_ir(press, "0:0:11", 1))
         other_subsystem = parse_notification("ir 0 27 49 3")
         mapped = entry_event_from_ir(other_subsystem, "0:0:49", 1)

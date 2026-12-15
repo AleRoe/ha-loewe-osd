@@ -8,6 +8,12 @@
           "baudrate": "Baud rate",
           "parity": "Parity",
           "stopbits": "Stop bits"
+        },
+        "data_description": {
+          "device": "Select a connection currently listed under Settings > Connectivity > Serial.",
+          "baudrate": "Use the baud rate configured for the television's Control Interface.",
+          "parity": "Use the parity configured for the television's Control Interface.",
+          "stopbits": "Use the number of stop bits configured for the television's Control Interface."
         }
       }
     },
@@ -118,6 +124,9 @@
     }
   },
   "exceptions": {
+    "integration_not_loaded": {
+      "message": "Add and load the Loewe OSD integration before using this action."
+    },
     "cannot_connect": {
       "message": "Could not establish a Loewe Control Interface session."
     },

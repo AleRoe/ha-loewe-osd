@@ -61,6 +61,7 @@ class LoeweIrKey:
         """Return the stable options-flow representation."""
         return f"{self.system}:{self.subsystem}:{self.command}"
 
+
 @dataclass(frozen=True, slots=True)
 class LoeweIrEvent:
     """A decoded IR notification received from the television."""
@@ -206,13 +207,8 @@ def entry_event_from_ir(
         event = parse_ir(notification)
     except ValueError:
         return None
-    if (
-        event.is_first_command
-        and event.command == key.command
-    ):
-        return LoeweNotification(
-            "onEntry", (str(entry_point_id),), notification.raw
-        )
+    if event.is_first_command and event.command == key.command:
+        return LoeweNotification("onEntry", (str(entry_point_id),), notification.raw)
     return None
 
 
@@ -428,9 +424,7 @@ class LoeweConnection:
                 async with self._command_lock:
                     # The Loewe link layer requires Return before the first
                     # command so both peers are synchronized at a fresh prompt.
-                    await self._exchange(
-                        b"\r", description="the initial Loewe prompt"
-                    )
+                    await self._exchange(b"\r", description="the initial Loewe prompt")
                     status_lines = await self._exchange(encode("status"))
                     if not any(
                         line.lower().startswith("status ") for line in status_lines
@@ -484,7 +478,7 @@ class LoeweConnection:
         self._response_bytes.clear()
         self._response_byte_count = 0
         try:
-            # One write is required for Global Cache multi-client packet integrity.
+            # Keep each complete command contiguous at the transport boundary.
             self._writer.write(payload)
             await self._writer.drain()
             try:
@@ -494,9 +488,7 @@ class LoeweConnection:
                 if description is not None:
                     message = f"Timed out waiting for {description}"
                 else:
-                    command = payload.rstrip(b"\r").decode(
-                        "ascii", errors="replace"
-                    )
+                    command = payload.rstrip(b"\r").decode("ascii", errors="replace")
                     message = f"Timed out waiting for a reply to '{command}'"
                 raise ProtocolError(
                     f"{message}; {self._response_diagnostic()}"
@@ -516,13 +508,9 @@ class LoeweConnection:
             return "no bytes were received"
         raw = bytes(self._response_bytes)
         hexadecimal = raw.hex(" ")
-        printable = "".join(
-            chr(byte) if 32 <= byte <= 126 else "." for byte in raw
-        )
+        printable = "".join(chr(byte) if 32 <= byte <= 126 else "." for byte in raw)
         truncated = (
-            f", first {len(raw)} shown"
-            if self._response_byte_count > len(raw)
-            else ""
+            f", first {len(raw)} shown" if self._response_byte_count > len(raw) else ""
         )
         return (
             f"received {self._response_byte_count} byte(s) before timeout"
@@ -577,9 +565,7 @@ class LoeweConnection:
                         else:
                             response_lines.append(value)
                         if len(response_lines) > 64:
-                            raise ProtocolError(
-                                "Too many lines without a Loewe prompt"
-                            )
+                            raise ProtocolError("Too many lines without a Loewe prompt")
                     else:
                         line.append(byte)
                         if len(line) > MAX_RESPONSE_BYTES:

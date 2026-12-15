@@ -10,16 +10,8 @@ on:
 permissions: {}
 
 jobs:
-  protocol-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.14"
-      - run: python -m unittest discover -s tests -v
-
   validate-hacs:
+    name: HACS Marketplace validation
     runs-on: ubuntu-latest
     steps:
       - name: HACS validation
@@ -28,7 +20,8 @@ jobs:
           category: integration
 
   hassfest:
+    name: Home Assistant hassfest
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: home-assistant/actions/hassfest@master

@@ -2,9 +2,10 @@
 
 import ast
 import json
-from pathlib import Path
 import re
+import struct
 import unittest
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / "custom_components" / "loewe_osd"
@@ -23,16 +24,30 @@ class MetadataTest(unittest.TestCase):
                 json.loads(path.read_text(encoding="utf-8"))
 
     def test_hacs_and_manifest_identity(self):
-        manifest = json.loads(
-            (COMPONENT / "manifest.json").read_text(encoding="utf-8")
-        )
+        manifest = json.loads((COMPONENT / "manifest.json").read_text(encoding="utf-8"))
         hacs = json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["domain"], "loewe_osd")
         self.assertTrue(manifest["config_flow"])
         self.assertTrue(manifest["single_config_entry"])
         self.assertEqual(manifest["iot_class"], "local_push")
         self.assertIn("usb", manifest["dependencies"])
+        self.assertEqual(manifest["requirements"], ["serialx==1.15.1"])
         self.assertEqual(hacs["homeassistant"], "2026.12.1")
+
+    def test_local_brand_assets(self):
+        """Provide transparent standard- and high-resolution brand artwork."""
+        brand = COMPONENT / "brand"
+        for filename, expected_size in {
+            "icon.png": (256, 256),
+            "icon@2x.png": (512, 512),
+            "logo.png": (256, 256),
+            "logo@2x.png": (512, 512),
+        }.items():
+            with self.subTest(filename=filename):
+                data = (brand / filename).read_bytes()
+                self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+                self.assertEqual(struct.unpack(">II", data[16:24]), expected_size)
+                self.assertEqual(data[25], 6, "brand asset must use RGBA color")
 
     def test_every_action_has_translation_and_icon(self):
         services_text = (COMPONENT / "services.yaml").read_text(encoding="utf-8")
@@ -40,27 +55,30 @@ class MetadataTest(unittest.TestCase):
         translations = json.loads(
             (COMPONENT / "translations" / "en.json").read_text(encoding="utf-8")
         )
-        icons = json.loads(
-            (COMPONENT / "icons.json").read_text(encoding="utf-8")
-        )
+        icons = json.loads((COMPONENT / "icons.json").read_text(encoding="utf-8"))
         self.assertEqual(actions, set(translations["services"]))
         self.assertEqual(actions, set(icons["services"]))
+
+        init_text = (COMPONENT / "__init__.py").read_text(encoding="utf-8")
+        services_text = (COMPONENT / "services.py").read_text(encoding="utf-8")
+        self.assertIn("CONFIG_SCHEMA = cv.config_entry_only_config_schema", init_text)
+        self.assertIn("async_setup_services(hass)", init_text)
+        self.assertIn("def async_setup_services", services_text)
+        self.assertIn("@callback", services_text)
+        self.assertIn("ServiceValidationError", services_text)
+        self.assertNotIn("async_register", init_text)
 
     def test_config_error_translations_match_strings(self):
         strings = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
         translations = json.loads(
             (COMPONENT / "translations" / "en.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(
-            strings["config"]["error"], translations["config"]["error"]
-        )
+        self.assertEqual(strings["config"]["error"], translations["config"]["error"])
         self.assertEqual(strings["options"], translations["options"])
 
     def test_choice_lists_use_dropdowns(self):
         """Use dropdowns for serial, slot, and remote-key choices."""
-        config_flow_text = (COMPONENT / "config_flow.py").read_text(
-            encoding="utf-8"
-        )
+        config_flow_text = (COMPONENT / "config_flow.py").read_text(encoding="utf-8")
         tree = ast.parse(config_flow_text)
         selector_configs = [
             node
@@ -82,9 +100,7 @@ class MetadataTest(unittest.TestCase):
 
     def test_local_serial_uses_available_connection_selector(self):
         """Offer and accept only serial connections currently known to HA."""
-        config_flow_text = (COMPONENT / "config_flow.py").read_text(
-            encoding="utf-8"
-        )
+        config_flow_text = (COMPONENT / "config_flow.py").read_text(encoding="utf-8")
         self.assertIn("SerialPortSelector()", config_flow_text)
         self.assertIn("await async_scan_serial_ports(self.hass)", config_flow_text)
         self.assertIn(
@@ -96,13 +112,27 @@ class MetadataTest(unittest.TestCase):
         )
         self.assertNotIn("async_step_esphome", config_flow_text)
         self.assertNotIn("async_step_global_cache", config_flow_text)
+        self.assertNotIn("CONF_TRANSPORT", config_flow_text)
         self.assertNotIn('default="/dev/ttyAMA10"', config_flow_text)
+
+        strings = json.loads((COMPONENT / "strings.json").read_text(encoding="utf-8"))
+        descriptions = strings["config"]["step"]["serial"]["data_description"]
+        self.assertEqual(
+            set(descriptions), {"device", "baudrate", "parity", "stopbits"}
+        )
+
+    def test_legacy_transports_are_removed(self):
+        """Keep the integration limited to current serial inventory entries."""
+        source = "\n".join(
+            path.read_text(encoding="utf-8") for path in COMPONENT.glob("*.py")
+        ).lower()
+        self.assertNotIn("esphome", source)
+        self.assertNotIn("global_cache", source)
+        self.assertNotIn("tcptransport", source)
 
     def test_automatic_menu_uses_native_entity_selector(self):
         """Configure the automatic menu with a native multi-entity selector."""
-        config_flow_text = (COMPONENT / "config_flow.py").read_text(
-            encoding="utf-8"
-        )
+        config_flow_text = (COMPONENT / "config_flow.py").read_text(encoding="utf-8")
         runtime_text = (COMPONENT / "runtime.py").read_text(encoding="utf-8")
         self.assertIn("EntitySelectorConfig(multiple=True)", config_flow_text)
         self.assertIn("len(menu_entity_ids) > 10", config_flow_text)

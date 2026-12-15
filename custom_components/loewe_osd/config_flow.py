@@ -7,7 +7,6 @@ import logging
 from typing import Any
 
 import voluptuous as vol
-
 from homeassistant import config_entries
 from homeassistant.components.usb import async_scan_serial_ports
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlow
@@ -36,7 +35,6 @@ from .const import (
     CONF_MENU_TITLE,
     CONF_PARITY,
     CONF_STOPBITS,
-    CONF_TRANSPORT,
     DEFAULT_BAUDRATE,
     DEFAULT_ENTRY_POINT_NAME,
     DEFAULT_MENU_TITLE,
@@ -84,8 +82,6 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Choose and validate an available serial connection."""
-        if self._async_current_entries():
-            return self.async_abort(reason="single_instance_allowed")
         return await self.async_step_serial(user_input)
 
     async def async_step_serial(
@@ -116,13 +112,10 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     data_schema=schema,
                     errors={CONF_DEVICE: "serial_connection_unavailable"},
                 )
-        return await self._async_validate_step(
-            TRANSPORT_SERIAL, user_input, schema, "Local serial"
-        )
+        return await self._async_validate_step(user_input, schema, "Local serial")
 
     async def _async_validate_step(
         self,
-        transport_name: str,
         user_input: dict[str, Any] | None,
         schema: vol.Schema,
         title: str,
@@ -136,16 +129,15 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     **user_input,
                     CONF_STOPBITS: int(user_input[CONF_STOPBITS]),
                 }
-            data = {CONF_TRANSPORT: transport_name, **normalized_input}
+            data = normalized_input
             transport = transport_from_config(data)
             connection = LoeweConnection(transport.open, lambda _notification: None)
             try:
                 await connection.start()
             except (OSError, TimeoutError, ProtocolError) as err:
-                errors["base"] = _connection_error_key(transport_name, err)
+                errors["base"] = _connection_error_key(err)
                 _LOGGER.warning(
-                    "Could not validate %s endpoint %s: %s",
-                    transport_name,
+                    "Could not validate serial endpoint %s: %s",
                     user_input.get(CONF_DEVICE, ""),
                     err,
                 )
@@ -154,14 +146,12 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             finally:
                 await connection.close()
         return self.async_show_form(
-            step_id=transport_name, data_schema=schema, errors=errors
+            step_id=TRANSPORT_SERIAL, data_schema=schema, errors=errors
         )
 
 
-def _connection_error_key(transport_name: str, err: BaseException) -> str:
+def _connection_error_key(err: BaseException) -> str:
     """Return a useful config-flow error for local serial failures."""
-    if transport_name != TRANSPORT_SERIAL:
-        return "cannot_connect"
     if isinstance(err, FileNotFoundError):
         return "serial_port_not_found"
     if isinstance(err, PermissionError) or (

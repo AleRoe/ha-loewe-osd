@@ -34,10 +34,11 @@ flowchart LR
 | Module | Responsibility |
 | --- | --- |
 | `config_flow.py` | Select and validate an available serial connection; configure the managed entry point, shortcut, and automatic menu. |
-| `transport.py` | Open local/USB serial, ESPHome serial proxy, or transparent TCP byte streams. |
+| `transport.py` | Open local or USB serial byte streams. |
 | `protocol.py` | Frame commands, synchronize prompts, serialize exchanges, parse notifications, reconnect, and build protocol commands. |
 | `runtime.py` | Own desired OSD state, bind HA entities to rows, filter IR input, dispatch updates/events, and restore state. |
-| `__init__.py` | Register actions and manage config-entry setup, runtime data, updates, and unload. |
+| `services.py` | Register actions once and dispatch calls to the loaded runtime. |
+| `__init__.py` | Manage config-entry setup, runtime data, updates, and unload. |
 | `entity.py` and platforms | Expose push-updated connection, power-mode, and OSD event entities. |
 
 `ConfigEntry.runtime_data` stores the single `LoeweRuntime`. Entities do not
@@ -87,23 +88,12 @@ methods.
 
 ### Serial
 
-`SerialTransport` uses `serialx[esphome]` 1.15.1 for both local/USB endpoints
-and ESPHome `serial_proxy` URLs. It maps configured parity and stop bits to
-`serialx` enums and passes the optional ESPHome encryption key only for that
-transport. New setup uses Home Assistant's serial-port selector and rejects a
-submitted path unless it is present in the current USB integration serial
-inventory, which is also displayed under **Settings > Connectivity > Serial**.
-It does not accept arbitrary device paths or TCP endpoints. Existing config
-entries retain runtime support for a previously stored ESPHome transport.
-
-### Legacy Global Cache
-
-`TcpTransport` opens the configured host and TCP port with
-`asyncio.open_connection`. Port 4999 is treated as a transparent serial stream;
-serial parameters remain configured on the Global Cache device. The protocol
-writes each complete Loewe command with one writer call so command bytes remain
-together at the bridge boundary. This transport remains supported for existing
-config entries but cannot be selected when creating a new entry.
+`SerialTransport` uses `serialx` 1.15.1 for local and USB endpoints. It maps
+configured parity and stop bits to `serialx` enums. Setup uses Home Assistant's
+serial-port selector and rejects a submitted path unless it is present in the
+current USB integration serial inventory, which is also displayed under
+**Settings > Connectivity > Serial**. It does not accept arbitrary device paths
+or network endpoints.
 
 ## Protocol session
 
@@ -279,9 +269,6 @@ A read-only inspection on 2026-12-11 reported:
 - Home Assistant OS 18.5 on Raspberry Pi 5 (`aarch64`).
 - Home Assistant Core 2026.12.1 with Python 3.14.10.
 - Configuration directory `/config`.
-- No configured ESPHome or Global Cache integration was present at inspection
-  time.
-
 The inspection interface did not expose host serial-device nodes. Visibility of
 `/dev/ttyAMA10` or a USB `/dev/serial/by-id/...` path inside Home Assistant Core
 therefore remains a deployment check. No live Home Assistant configuration was
@@ -291,5 +278,3 @@ modified by that inspection.
 
 - [Loewe Control Interface Specification V4.1.1](https://cdn.loewe.tv/manuals/de/plus/Control%20Interface/control_interface_specification_SL3xx-SL4xx_V4.1.1.pdf)
 - [`serialx` repository](https://github.com/puddly/serialx)
-- [`serialx` ESPHome transport documentation](https://github.com/puddly/serialx/blob/dev/docs/how-to/esphome.md)
-- [Global Cache Unified TCP API](https://www.globalcache.com/files/docs/api-gc-unifiedtcp.pdf)

@@ -1,0 +1,6 @@
+pytest-homeassistant==2026.12.1
+pytest-cov>=7.0,<8.0
+ruff>=0.14,<1.0
+aiousbwatcher==1.1.2
+aiohasupervisor==0.11.0
+serialx==1.15.1

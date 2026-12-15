@@ -10,7 +10,6 @@ especially chapter 8.4.17.
 
 - Local and USB serial connections through `serialx`, including Raspberry Pi
   UARTs such as `/dev/ttyAMA10`.
-- Serial proxy connections that Home Assistant exposes in its serial inventory.
 - A configurable Loewe Home Automation entry point in slot 0 or 1. The
   integration manages only one enabled slot at a time.
 - An optional remote-control shortcut that opens the configured menu.
@@ -29,8 +28,7 @@ The integration does not use a cloud service.
 - Home Assistant 2026.12.1 or later, as declared in `hacs.json`.
 - A Loewe television with the Control Interface enabled. Development currently
   targets the SL420 chassis.
-- A bidirectional serial connection with TX, RX, and GND wired correctly, or a
-  compatible serial proxy exposed by Home Assistant.
+- A bidirectional serial connection with TX, RX, and GND wired correctly.
 
 The Loewe defaults are 9600 baud, 8 data bits, no parity, and one stop bit.
 
@@ -54,10 +52,6 @@ Select one of the serial connections currently listed by Home Assistant under
 device paths are not accepted. The connection must be visible inside the Home
 Assistant Core container; stable `/dev/serial/by-id/...` paths are preferable
 for USB adapters when available.
-
-Existing config entries created with an earlier release retain runtime support
-for their stored ESPHome or Global Cache transport. New entries can only be
-created from Home Assistant's current serial inventory.
 
 ### Connection validation
 
@@ -152,6 +146,19 @@ transport is disconnected.
 `show_menu` deliberately accepts only rows containing exactly three strings;
 one- and two-column definitions are rejected.
 
+Action fields:
+
+- `show_message`: `message` is the required text to display.
+- `show_menu`: `title` is required; `items` contains one to ten rows of exactly
+  three strings.
+- `show_entity_menu`: `title` defaults to `Home Assistant`; `entity_ids`
+  contains one to ten entities.
+- `show_dialog`: `title` and `message` are required; `ok_label` defaults to
+  `OK`.
+- `set_entry_point`: `entry_id` is `0` or `1`; `name` defines the entry and is
+  omitted to disable it; `description` is optional secondary text.
+- `clear_message` and `close_menu` have no fields.
+
 ```yaml
 action: loewe_osd.show_menu
 data:
@@ -228,11 +235,26 @@ handling.
 ## Development and architecture
 
 The automated tests use a simulated asynchronous television endpoint and do
-not access physical hardware:
+not access physical hardware. Windows development does not require Docker.
+Run the dependency-light checks locally with:
 
-```text
-python -m unittest discover -s tests
+```powershell
+python -m pip install "ruff>=0.14,<1.0"
+ruff format --check .
+ruff check .
+python -m unittest tests.test_metadata tests.test_protocol
 ```
+
+The complete suite runs automatically on GitHub's Linux runners for every push
+and pull request, and can be started manually from the Actions tab. It installs
+the pinned `pytest-homeassistant` environment, runs Ruff and all tests, and
+enforces 100% line coverage for `config_flow.py`.
+
+Native Windows cannot run the Home Assistant fixture suite because Core imports
+Unix-only modules such as `fcntl`. The implication is that config-flow and
+Home Assistant lifecycle results are authoritative on GitHub rather than the
+local Windows quick checks. GitHub also runs HACS Marketplace validation and
+Home Assistant's `hassfest` checks.
 
 See [Architecture and verification notes](docs/architecture.md) for the module
 boundaries, protocol state machine, safety behavior, and verified environment.
