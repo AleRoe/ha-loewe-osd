@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import (
     Event,
     EventStateChangedData,
@@ -25,12 +25,12 @@ from .const import (
     CONF_ENTRY_POINT_DESCRIPTION,
     CONF_ENTRY_POINT_NAME,
     CONF_ENTRY_POINT_REMOTE_KEY,
-    CONF_ENTRY_POINT_SLOT,
+    CONF_MENU_ENABLED,
     CONF_MENU_ENTITY_IDS,
     CONF_MENU_TITLE,
+    CONF_MENUS,
     SIGNAL_EVENT,
     SIGNAL_UPDATE,
-    SUBENTRY_TYPE_MENU,
 )
 from .protocol import (
     IR_RECEIVER_DISABLE_COMMAND,
@@ -57,7 +57,7 @@ _LOGGER = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class MenuConfig:
-    """One OSD menu stored as a Home Assistant config subentry."""
+    """One OSD menu stored in the TV config entry options."""
 
     slot: int
     name: str
@@ -67,11 +67,10 @@ class MenuConfig:
     entity_ids: tuple[str, ...]
 
     @classmethod
-    def from_subentry(cls, subentry: ConfigSubentry) -> MenuConfig:
-        """Create a runtime menu definition from a validated subentry."""
-        data = subentry.data
+    def from_options(cls, slot: int, data: Mapping[str, object]) -> MenuConfig:
+        """Create a runtime menu definition from validated options."""
         return cls(
-            slot=int(data[CONF_ENTRY_POINT_SLOT]),
+            slot=slot,
             name=str(data[CONF_ENTRY_POINT_NAME]),
             description=str(data.get(CONF_ENTRY_POINT_DESCRIPTION, "")),
             remote_key=str(data.get(CONF_ENTRY_POINT_REMOTE_KEY, "")),
@@ -112,7 +111,7 @@ class LoeweRuntime:
 
     def __post_init__(self) -> None:
         """Create the transport-independent protocol session."""
-        self._menus = _menu_configs(self.entry)
+        self._menus = _menu_configs(self.entry.options)
         self._entry_point_commands = tuple(
             menu.command for menu in self._menus.values()
         )
@@ -317,10 +316,10 @@ class LoeweRuntime:
             menu.remote_key for menu in self._menus.values()
         )
 
-    async def apply_subentries(self) -> None:
-        """Apply menu subentry changes without reloading the serial session."""
+    async def apply_options(self) -> None:
+        """Apply menu option changes without reloading the serial session."""
         previous_menus = self._menus
-        menus = _menu_configs(self.entry)
+        menus = _menu_configs(self.entry.options)
         commands: list[str] = []
         for slot in previous_menus.keys() - menus.keys():
             commands.append(entry_point(slot, None))
@@ -503,10 +502,14 @@ class LoeweRuntime:
             _LOGGER.debug("Loewe OSD restoration deferred: %s", err)
 
 
-def _menu_configs(entry: ConfigEntry) -> dict[int, MenuConfig]:
-    """Return menu subentries keyed by their television slot."""
-    menus = (
-        MenuConfig.from_subentry(subentry)
-        for subentry in entry.get_subentries_of_type(SUBENTRY_TYPE_MENU)
-    )
-    return {menu.slot: menu for menu in sorted(menus, key=lambda menu: menu.slot)}
+def _menu_configs(options: Mapping[str, object]) -> dict[int, MenuConfig]:
+    """Return enabled menu options keyed by their television slot."""
+    raw_menus = options.get(CONF_MENUS, {})
+    if not isinstance(raw_menus, Mapping):
+        return {}
+    menus: dict[int, MenuConfig] = {}
+    for slot in (0, 1):
+        data = raw_menus.get(str(slot), {})
+        if isinstance(data, Mapping) and data.get(CONF_MENU_ENABLED, False):
+            menus[slot] = MenuConfig.from_options(slot, data)
+    return menus

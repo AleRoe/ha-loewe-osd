@@ -114,25 +114,22 @@ The serial connection is the single Loewe TV config entry. It is valid without
 any menus and still provides status, event, and notification entities.
 
 To configure a menu, open **Settings > Devices & services > Loewe TV OSD
-Menu**, select the **Loewe TV** entry, select **Configure**, and then select
-**Add OSD menu**. This uses Home Assistant's native config-subentry UI. Each OSD
-menu provides:
+Menu**, select **Configure** on the **Loewe TV** entry, and choose **Configure
+OSD menu — Slot 0** or **Configure OSD menu — Slot 1**. This uses Home
+Assistant's native multi-step options flow. Each slot provides:
 
-- **Home Automation slot**: one of the television's currently unused slots,
-  `0` or `1`.
+- **Show in Home Automation**: define or remove this slot on the television.
 - **Name and description**: text displayed in the television's Home Automation
   menu.
 - **Remote shortcut**: an optional shortcut selected from the known subsystem
   0 keys.
 - **Menu title and entities**: one to ten Home Assistant entities.
 
-Added menus appear as separate items under the TV config entry and can be
-reconfigured or deleted with the standard Home Assistant controls. A slot is
-fixed for the lifetime of its menu; delete the menu and add it again to choose
-the other slot. Deleting a menu disables its Home Automation slot on the TV.
-Changes are applied without reloading the serial connection. Both slots can be
-configured, although the television can display only one Dynamic Menu at a
-time.
+The two forms map directly to the television's fixed hardware slots and do not
+create artificial child entries or devices in Home Assistant. Disable **Show in
+Home Automation** to remove a slot while retaining its settings. Changes are
+applied without reloading the serial connection. Both slots can be configured,
+although the television can display only one Dynamic Menu at a time.
 
 The shortcut matches the first telegram by command value; the received IR
 subsystem is deliberately not part of the match. Repeat and release telegrams

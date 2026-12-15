@@ -87,7 +87,7 @@ class MetadataTest(unittest.TestCase):
         self.assertNotIn("async_register", init_text)
 
     def test_choice_lists_use_dropdowns(self):
-        """Use dropdowns for serial, slot, and remote-key choices."""
+        """Use dropdowns for serial settings and remote-key choices."""
         config_flow_text = (COMPONENT / "config_flow.py").read_text(encoding="utf-8")
         tree = ast.parse(config_flow_text)
         selector_configs = [
@@ -97,7 +97,7 @@ class MetadataTest(unittest.TestCase):
             and isinstance(node.func, ast.Name)
             and node.func.id == "SelectSelectorConfig"
         ]
-        self.assertEqual(len(selector_configs), 5)
+        self.assertEqual(len(selector_configs), 4)
         for config in selector_configs:
             mode = next(
                 keyword.value for keyword in config.keywords if keyword.arg == "mode"
@@ -146,16 +146,17 @@ class MetadataTest(unittest.TestCase):
         self.assertNotIn("global_cache", source)
         self.assertNotIn("tcptransport", source)
 
-    def test_osd_menus_use_native_config_subentries(self):
-        """Configure up to two menus with native subentry and entity selectors."""
+    def test_osd_menus_use_native_multi_step_options(self):
+        """Configure two fixed slots with native options and entity selectors."""
         config_flow_text = (COMPONENT / "config_flow.py").read_text(encoding="utf-8")
         runtime_text = (COMPONENT / "runtime.py").read_text(encoding="utf-8")
         init_text = (COMPONENT / "__init__.py").read_text(encoding="utf-8")
         self.assertIn("EntitySelectorConfig(multiple=True)", config_flow_text)
-        self.assertIn("ConfigSubentryFlow", config_flow_text)
-        self.assertIn("async_get_supported_subentry_types", config_flow_text)
+        self.assertIn("class LoeweOptionsFlow(OptionsFlow)", config_flow_text)
+        self.assertIn("async_get_options_flow", config_flow_text)
+        self.assertIn("self.async_show_menu(", config_flow_text)
         self.assertIn("len(entity_ids) > 10", config_flow_text)
-        self.assertIn("apply_subentries", init_text)
+        self.assertIn("apply_options", init_text)
         self.assertIn('notification.kind == "onEntry"', runtime_text)
         self.assertIn("self._async_open_configured_menu(entry_point_id)", runtime_text)
         self.assertIn('notification.kind == "onClose"', runtime_text)

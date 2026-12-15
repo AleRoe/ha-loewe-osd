@@ -7,14 +7,13 @@ CONF_DEVICE = "device"
 CONF_BAUDRATE = "baudrate"
 CONF_PARITY = "parity"
 CONF_STOPBITS = "stopbits"
-CONF_ENTRY_POINT_SLOT = "entry_point_slot"
 CONF_ENTRY_POINT_NAME = "entry_point_name"
 CONF_ENTRY_POINT_DESCRIPTION = "entry_point_description"
 CONF_ENTRY_POINT_REMOTE_KEY = "entry_point_remote_key"
+CONF_MENU_ENABLED = "menu_enabled"
 CONF_MENU_TITLE = "menu_title"
 CONF_MENU_ENTITY_IDS = "menu_entity_ids"
-
-SUBENTRY_TYPE_MENU = "osd_menu"
+CONF_MENUS = "menus"
 
 TRANSPORT_SERIAL = "serial"
 

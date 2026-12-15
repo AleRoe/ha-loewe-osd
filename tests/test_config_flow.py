@@ -1,4 +1,4 @@
-"""Tests for the Loewe OSD config and menu-subentry flows."""
+"""Tests for the Loewe OSD config and multi-step options flows."""
 
 from __future__ import annotations
 
@@ -7,11 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
-from homeassistant.config_entries import (
-    SOURCE_RECONFIGURE,
-    SOURCE_USER,
-    ConfigEntryState,
-)
+from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.selector import SelectSelector
@@ -23,13 +19,13 @@ from custom_components.loewe_osd.const import (
     CONF_ENTRY_POINT_DESCRIPTION,
     CONF_ENTRY_POINT_NAME,
     CONF_ENTRY_POINT_REMOTE_KEY,
-    CONF_ENTRY_POINT_SLOT,
+    CONF_MENU_ENABLED,
     CONF_MENU_ENTITY_IDS,
     CONF_MENU_TITLE,
+    CONF_MENUS,
     CONF_PARITY,
     CONF_STOPBITS,
     DOMAIN,
-    SUBENTRY_TYPE_MENU,
 )
 from custom_components.loewe_osd.protocol import ProtocolError
 
@@ -49,7 +45,7 @@ SERIAL_INPUT = {
 }
 SERIAL_DATA = {**SERIAL_INPUT, CONF_STOPBITS: 1}
 MENU_INPUT = {
-    CONF_ENTRY_POINT_SLOT: "0",
+    CONF_MENU_ENABLED: True,
     CONF_ENTRY_POINT_NAME: "Home Assistant",
     CONF_ENTRY_POINT_DESCRIPTION: "Living room",
     CONF_ENTRY_POINT_REMOTE_KEY: "",
@@ -303,64 +299,58 @@ async def test_connection_errors_recover(
     assert mock_close.await_count == 2
 
 
-def _menu_subentry_data(
-    slot: int, *, remote_key: str = "", name: str = "Home Assistant"
-) -> dict:
-    """Build stored menu data."""
+def _menu_data(*, remote_key: str = "", name: str = "Home Assistant") -> dict:
+    """Build stored menu option data."""
     return {
         **MENU_INPUT,
-        CONF_ENTRY_POINT_SLOT: slot,
         CONF_ENTRY_POINT_NAME: name,
         CONF_ENTRY_POINT_REMOTE_KEY: remote_key,
     }
 
 
-def _add_entry(
-    hass: HomeAssistant, menu_data: list[dict] | None = None
-) -> MockConfigEntry:
-    """Add a loaded serial entry used by subentry-flow tests."""
+def _add_entry(hass: HomeAssistant, options: dict | None = None) -> MockConfigEntry:
+    """Add the serial entry used by options-flow tests."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Loewe TV",
         data=SERIAL_DATA,
-        state=ConfigEntryState.LOADED,
-        subentries_data=[
-            {
-                "data": data,
-                "subentry_type": SUBENTRY_TYPE_MENU,
-                "title": data[CONF_ENTRY_POINT_NAME],
-                "unique_id": f"slot_{data[CONF_ENTRY_POINT_SLOT]}",
-            }
-            for data in menu_data or []
-        ],
+        options=options or {},
     )
     entry.add_to_hass(hass)
     return entry
 
 
-async def _start_menu_flow(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
-    """Start the native add-subentry flow."""
-    return await hass.config_entries.subentries.async_init(
-        (entry.entry_id, SUBENTRY_TYPE_MENU), context={"source": SOURCE_USER}
+async def _start_options_flow(hass: HomeAssistant, entry: MockConfigEntry) -> dict:
+    """Start the native options menu."""
+    return await hass.config_entries.options.async_init(entry.entry_id)
+
+
+async def _choose_slot(hass: HomeAssistant, result: dict, slot: int) -> dict:
+    """Choose one fixed television menu slot from the options menu."""
+    return await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": f"menu_slot_{slot}"}
     )
 
 
-async def test_menu_subentry_flow_success(hass: HomeAssistant) -> None:
-    """Test adding an OSD menu through Home Assistant's subentry UI."""
+async def test_options_flow_menu_and_slot_success(hass: HomeAssistant) -> None:
+    """Test selecting and configuring a fixed OSD menu slot."""
     entry = _add_entry(hass)
-    result = await _start_menu_flow(hass, entry)
-    assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "user"
+    result = await _start_options_flow(hass, entry)
+    assert result["type"] is FlowResultType.MENU
+    assert result["step_id"] == "init"
+    assert result["menu_options"] == ["menu_slot_0", "menu_slot_1"]
 
-    result = await hass.config_entries.subentries.async_configure(
+    result = await _choose_slot(hass, result, 0)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "menu_slot_0"
+
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"], MENU_INPUT
     )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == "Home Assistant"
-    assert result["unique_id"] == "slot_0"
-    assert result["data"] == {**MENU_INPUT, CONF_ENTRY_POINT_SLOT: 0}
-    assert len(entry.get_subentries_of_type(SUBENTRY_TYPE_MENU)) == 1
+    assert result["data"] == {CONF_MENUS: {"0": MENU_INPUT}}
+    assert entry.options == {CONF_MENUS: {"0": MENU_INPUT}}
 
 
 @pytest.mark.parametrize(
@@ -399,87 +389,75 @@ async def test_menu_errors_recover(
 ) -> None:
     """Test each menu validation error and successful recovery."""
     entry = _add_entry(hass)
-    result = await _start_menu_flow(hass, entry)
+    result = await _choose_slot(hass, await _start_options_flow(hass, entry), 0)
 
-    result = await hass.config_entries.subentries.async_configure(
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"], invalid_menu
     )
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {field: error}
 
-    result = await hass.config_entries.subentries.async_configure(
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"], MENU_INPUT
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
-async def test_menu_subentry_requires_loaded_entry(hass: HomeAssistant) -> None:
-    """Test that a menu cannot be added while the TV entry is unavailable."""
-    entry = MockConfigEntry(domain=DOMAIN, data=SERIAL_DATA)
-    entry.add_to_hass(hass)
-
-    result = await _start_menu_flow(hass, entry)
-
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "entry_not_loaded"
-
-
-async def test_menu_subentry_aborts_when_both_slots_are_used(
+async def test_options_flow_disables_slot_without_menu_details(
     hass: HomeAssistant,
 ) -> None:
-    """Test that Home Assistant offers no third OSD menu."""
-    entry = _add_entry(
-        hass, [_menu_subentry_data(0), _menu_subentry_data(1, name="Doorbell")]
+    """Test that zero enabled menus is a valid configuration."""
+    entry = _add_entry(hass)
+    result = await _choose_slot(hass, await _start_options_flow(hass, entry), 1)
+
+    disabled = {
+        **MENU_INPUT,
+        CONF_MENU_ENABLED: False,
+        CONF_ENTRY_POINT_NAME: "",
+        CONF_MENU_TITLE: "",
+        CONF_MENU_ENTITY_IDS: [],
+    }
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], disabled
     )
 
-    result = await _start_menu_flow(hass, entry)
-
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "all_menu_slots_configured"
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {CONF_MENUS: {"1": disabled}}
 
 
-@pytest.mark.parametrize(
-    ("menu_input", "field", "error"),
-    [
-        (
-            {**MENU_INPUT, CONF_ENTRY_POINT_SLOT: "0"},
-            CONF_ENTRY_POINT_SLOT,
-            "menu_slot_already_configured",
-        ),
-        (
-            {
-                **MENU_INPUT,
-                CONF_ENTRY_POINT_SLOT: "1",
-                CONF_ENTRY_POINT_REMOTE_KEY: "0:0:11",
-            },
-            CONF_ENTRY_POINT_REMOTE_KEY,
-            "remote_key_already_configured",
-        ),
-    ],
-)
-async def test_menu_subentry_rejects_conflicts(
-    hass: HomeAssistant, menu_input: dict, field: str, error: str
+async def test_options_flow_preserves_other_slot_and_rejects_remote_conflict(
+    hass: HomeAssistant,
 ) -> None:
-    """Test slot and remote shortcut uniqueness across menus."""
-    entry = _add_entry(hass, [_menu_subentry_data(0, remote_key="0:0:11")])
-    result = await _start_menu_flow(hass, entry)
+    """Test independent slot storage and unique enabled remote shortcuts."""
+    slot_0 = _menu_data(remote_key="0:0:11")
+    entry = _add_entry(hass, {CONF_MENUS: {"0": slot_0}})
+    result = await _choose_slot(hass, await _start_options_flow(hass, entry), 1)
+    slot_1 = _menu_data(remote_key="0:0:11", name="Second menu")
 
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], menu_input
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], slot_1
     )
-
     assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {field: error}
+    assert result["errors"] == {
+        CONF_ENTRY_POINT_REMOTE_KEY: "remote_key_already_configured"
+    }
+
+    slot_1[CONF_ENTRY_POINT_REMOTE_KEY] = "0:0:12"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], slot_1
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"] == {CONF_MENUS: {"0": slot_0, "1": slot_1}}
 
 
-async def test_menu_subentry_rejects_invalid_protocol_text(
+async def test_options_flow_rejects_invalid_protocol_text(
     hass: HomeAssistant,
 ) -> None:
     """Test that text exceeding a television command frame is rejected."""
     entry = _add_entry(hass)
-    result = await _start_menu_flow(hass, entry)
+    result = await _choose_slot(hass, await _start_options_flow(hass, entry), 0)
 
-    result = await hass.config_entries.subentries.async_configure(
+    result = await hass.config_entries.options.async_configure(
         result["flow_id"],
         {**MENU_INPUT, CONF_ENTRY_POINT_NAME: "x" * 300},
     )
@@ -488,27 +466,15 @@ async def test_menu_subentry_rejects_invalid_protocol_text(
     assert result["errors"] == {"base": "invalid_menu_configuration"}
 
 
-async def test_menu_subentry_reconfigure(hass: HomeAssistant) -> None:
-    """Test changing a menu while its television slot remains fixed."""
-    entry = _add_entry(hass, [_menu_subentry_data(0)])
-    subentry = entry.get_subentries_of_type(SUBENTRY_TYPE_MENU)[0]
-    result = await hass.config_entries.subentries.async_init(
-        (entry.entry_id, SUBENTRY_TYPE_MENU),
-        context={
-            "source": SOURCE_RECONFIGURE,
-            "subentry_id": subentry.subentry_id,
-        },
-    )
+async def test_options_flow_handles_invalid_stored_menu_shapes(
+    hass: HomeAssistant,
+) -> None:
+    """Test that malformed old options fall back to safe form defaults."""
+    entry = _add_entry(hass, {CONF_MENUS: "invalid"})
+    result = await _choose_slot(hass, await _start_options_flow(hass, entry), 0)
     assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "reconfigure"
+    assert result["step_id"] == "menu_slot_0"
 
-    result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"],
-        {**MENU_INPUT, CONF_ENTRY_POINT_NAME: "Living room"},
-    )
-
-    assert result["type"] is FlowResultType.ABORT
-    assert result["reason"] == "reconfigure_successful"
-    updated = entry.get_subentries_of_type(SUBENTRY_TYPE_MENU)[0]
-    assert updated.title == "Living room"
-    assert updated.data[CONF_ENTRY_POINT_NAME] == "Living room"
+    entry = _add_entry(hass, {CONF_MENUS: {"1": "invalid"}})
+    result = await _choose_slot(hass, await _start_options_flow(hass, entry), 1)
+    assert result["type"] is FlowResultType.FORM

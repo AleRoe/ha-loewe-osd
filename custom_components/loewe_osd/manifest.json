@@ -12,5 +12,5 @@
   "loggers": ["serialx"],
   "requirements": ["serialx>=1.15.1"],
   "single_config_entry": true,
-  "version": "0.6.0"
+  "version": "0.7.0"
 }

@@ -11,14 +11,12 @@ from homeassistant import config_entries
 from homeassistant.components.usb import SerialDevice, async_scan_serial_ports
 from homeassistant.config_entries import (
     ConfigEntry,
-    ConfigEntryState,
     ConfigFlowResult,
-    ConfigSubentry,
-    ConfigSubentryFlow,
-    SubentryFlowResult,
+    OptionsFlow,
 )
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     EntitySelector,
     EntitySelectorConfig,
     SelectSelector,
@@ -34,9 +32,10 @@ from .const import (
     CONF_ENTRY_POINT_DESCRIPTION,
     CONF_ENTRY_POINT_NAME,
     CONF_ENTRY_POINT_REMOTE_KEY,
-    CONF_ENTRY_POINT_SLOT,
+    CONF_MENU_ENABLED,
     CONF_MENU_ENTITY_IDS,
     CONF_MENU_TITLE,
+    CONF_MENUS,
     CONF_PARITY,
     CONF_STOPBITS,
     DEFAULT_BAUDRATE,
@@ -45,7 +44,6 @@ from .const import (
     DEFAULT_PARITY,
     DEFAULT_STOPBITS,
     DOMAIN,
-    SUBENTRY_TYPE_MENU,
     TRANSPORT_SERIAL,
 )
 from .protocol import (
@@ -149,13 +147,11 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
-    @classmethod
+    @staticmethod
     @callback
-    def async_get_supported_subentry_types(
-        cls, config_entry: ConfigEntry
-    ) -> dict[str, type[ConfigSubentryFlow]]:
-        """Return the OSD menu subentry supported by this integration."""
-        return {SUBENTRY_TYPE_MENU: LoeweMenuSubentryFlow}
+    def async_get_options_flow(config_entry: ConfigEntry) -> LoeweOptionsFlow:
+        """Create the OSD menu options flow."""
+        return LoeweOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -254,26 +250,14 @@ def _connection_error_key(err: BaseException) -> str:
     return "cannot_connect"
 
 
-def _menu_schema(
-    defaults: dict[str, Any], available_slots: set[int], *, read_only_slot: bool
-) -> vol.Schema:
-    """Build a native Home Assistant form for one OSD menu."""
-    selected_slot = int(defaults.get(CONF_ENTRY_POINT_SLOT, min(available_slots)))
-    slot_options = [
-        {"value": str(slot), "label": f"Slot {slot}"}
-        for slot in sorted(available_slots)
-    ]
+def _menu_schema(defaults: dict[str, Any]) -> vol.Schema:
+    """Build a native Home Assistant form for one fixed OSD menu slot."""
     return vol.Schema(
         {
             vol.Required(
-                CONF_ENTRY_POINT_SLOT, default=str(selected_slot)
-            ): SelectSelector(
-                SelectSelectorConfig(
-                    options=slot_options,
-                    mode=SelectSelectorMode.DROPDOWN,
-                    read_only=read_only_slot,
-                )
-            ),
+                CONF_MENU_ENABLED,
+                default=defaults.get(CONF_MENU_ENABLED, False),
+            ): BooleanSelector(),
             vol.Required(
                 CONF_ENTRY_POINT_NAME,
                 default=defaults.get(CONF_ENTRY_POINT_NAME, DEFAULT_ENTRY_POINT_NAME),
@@ -313,7 +297,7 @@ def _menu_schema(
 def _normalized_menu_data(user_input: dict[str, Any]) -> dict[str, Any]:
     """Normalize one submitted menu definition for storage."""
     return {
-        CONF_ENTRY_POINT_SLOT: int(user_input[CONF_ENTRY_POINT_SLOT]),
+        CONF_MENU_ENABLED: bool(user_input[CONF_MENU_ENABLED]),
         CONF_ENTRY_POINT_NAME: str(user_input[CONF_ENTRY_POINT_NAME]).strip(),
         CONF_ENTRY_POINT_DESCRIPTION: str(
             user_input.get(CONF_ENTRY_POINT_DESCRIPTION, "")
@@ -327,116 +311,97 @@ def _normalized_menu_data(user_input: dict[str, Any]) -> dict[str, Any]:
 
 
 def _menu_errors(
-    entry: ConfigEntry,
-    data: dict[str, Any],
-    current_subentry: ConfigSubentry | None,
+    options: dict[str, Any], slot: int, data: dict[str, Any]
 ) -> dict[str, str]:
     """Validate one menu and return translated field errors."""
     errors: dict[str, str] = {}
-    if not data[CONF_ENTRY_POINT_NAME]:
+    enabled = data[CONF_MENU_ENABLED]
+    if enabled and not data[CONF_ENTRY_POINT_NAME]:
         errors[CONF_ENTRY_POINT_NAME] = "menu_name_required"
-    if not data[CONF_MENU_TITLE]:
+    if enabled and not data[CONF_MENU_TITLE]:
         errors[CONF_MENU_TITLE] = "menu_title_required"
     entity_ids = data[CONF_MENU_ENTITY_IDS]
-    if not entity_ids:
+    if enabled and not entity_ids:
         errors[CONF_MENU_ENTITY_IDS] = "menu_entities_required"
     elif len(entity_ids) > 10:
         errors[CONF_MENU_ENTITY_IDS] = "too_many_menu_entities"
 
-    other_menus = (
-        subentry
-        for subentry in entry.get_subentries_of_type(SUBENTRY_TYPE_MENU)
-        if current_subentry is None
-        or subentry.subentry_id != current_subentry.subentry_id
-    )
-    other_data = [subentry.data for subentry in other_menus]
-    if any(
-        int(menu[CONF_ENTRY_POINT_SLOT]) == data[CONF_ENTRY_POINT_SLOT]
-        for menu in other_data
-    ):
-        errors[CONF_ENTRY_POINT_SLOT] = "menu_slot_already_configured"
+    other_data = _menu_options(options, 1 - slot)
     remote_key = data[CONF_ENTRY_POINT_REMOTE_KEY]
-    if remote_key and any(
-        menu.get(CONF_ENTRY_POINT_REMOTE_KEY) == remote_key for menu in other_data
+    if (
+        enabled
+        and remote_key
+        and other_data.get(CONF_MENU_ENABLED, False)
+        and other_data.get(CONF_ENTRY_POINT_REMOTE_KEY) == remote_key
     ):
         errors[CONF_ENTRY_POINT_REMOTE_KEY] = "remote_key_already_configured"
 
-    try:
-        entry_point(
-            data[CONF_ENTRY_POINT_SLOT],
-            data[CONF_ENTRY_POINT_NAME],
-            data[CONF_ENTRY_POINT_DESCRIPTION],
-        )
-        list_menu(data[CONF_MENU_TITLE], [("", "", "")])
-    except ValueError:
-        errors["base"] = "invalid_menu_configuration"
+    if enabled:
+        try:
+            entry_point(
+                slot,
+                data[CONF_ENTRY_POINT_NAME],
+                data[CONF_ENTRY_POINT_DESCRIPTION],
+            )
+            list_menu(data[CONF_MENU_TITLE], [("", "", "")])
+        except ValueError:
+            errors["base"] = "invalid_menu_configuration"
     return errors
 
 
-class LoeweMenuSubentryFlow(ConfigSubentryFlow):
-    """Add and reconfigure one optional Loewe OSD menu."""
+def _menu_options(options: dict[str, Any], slot: int) -> dict[str, Any]:
+    """Return the stored options for one fixed menu slot."""
+    menus = options.get(CONF_MENUS, {})
+    if not isinstance(menus, dict):
+        return {}
+    menu = menus.get(str(slot), {})
+    return dict(menu) if isinstance(menu, dict) else {}
 
-    async def async_step_user(
-        self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
-        """Add an OSD menu in an available television slot."""
-        entry = self._get_entry()
-        if entry.state is not ConfigEntryState.LOADED:
-            return self.async_abort(reason="entry_not_loaded")
-        occupied_slots = {
-            int(subentry.data[CONF_ENTRY_POINT_SLOT])
-            for subentry in entry.get_subentries_of_type(SUBENTRY_TYPE_MENU)
-        }
-        available_slots = {0, 1} - occupied_slots
-        if not available_slots:
-            return self.async_abort(reason="all_menu_slots_configured")
-        return await self._async_step_menu(user_input, available_slots, None)
 
-    async def async_step_reconfigure(
+class LoeweOptionsFlow(OptionsFlow):
+    """Configure the two fixed television OSD menu slots."""
+
+    async def async_step_init(
         self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
-        """Change an existing OSD menu without reloading the TV connection."""
-        subentry = self._get_reconfigure_subentry()
-        slot = int(subentry.data[CONF_ENTRY_POINT_SLOT])
-        return await self._async_step_menu(user_input, {slot}, subentry)
+    ) -> ConfigFlowResult:
+        """Choose which television menu slot to configure."""
+        return self.async_show_menu(
+            step_id="init", menu_options=["menu_slot_0", "menu_slot_1"]
+        )
+
+    async def async_step_menu_slot_0(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Configure television menu slot 0."""
+        return await self._async_step_menu(0, user_input)
+
+    async def async_step_menu_slot_1(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Configure television menu slot 1."""
+        return await self._async_step_menu(1, user_input)
 
     async def _async_step_menu(
-        self,
-        user_input: dict[str, Any] | None,
-        available_slots: set[int],
-        subentry: ConfigSubentry | None,
-    ) -> SubentryFlowResult:
-        """Render and validate the shared add/reconfigure menu form."""
-        entry = self._get_entry()
+        self, slot: int, user_input: dict[str, Any] | None
+    ) -> ConfigFlowResult:
+        """Render, validate, and save one menu slot."""
+        options = dict(self.config_entry.options)
         errors: dict[str, str] = {}
         if user_input is not None:
             data = _normalized_menu_data(user_input)
-            errors = _menu_errors(entry, data, subentry)
+            errors = _menu_errors(options, slot, data)
             if not errors:
-                title = data[CONF_ENTRY_POINT_NAME]
-                if subentry is None:
-                    return self.async_create_entry(
-                        title=title,
-                        data=data,
-                        unique_id=f"slot_{data[CONF_ENTRY_POINT_SLOT]}",
-                    )
-                return self.async_update_and_abort(
-                    entry,
-                    subentry,
-                    title=title,
-                    data=data,
-                )
+                stored_menus = options.get(CONF_MENUS, {})
+                menus = dict(stored_menus) if isinstance(stored_menus, dict) else {}
+                menus[str(slot)] = data
+                return self.async_create_entry(data={CONF_MENUS: menus})
 
         defaults = {
-            **({} if subentry is None else dict(subentry.data)),
+            **_menu_options(options, slot),
             **(user_input or {}),
         }
         return self.async_show_form(
-            step_id="user" if subentry is None else "reconfigure",
-            data_schema=_menu_schema(
-                defaults,
-                available_slots,
-                read_only_slot=subentry is not None,
-            ),
+            step_id=f"menu_slot_{slot}",
+            data_schema=_menu_schema(defaults),
             errors=errors,
         )

@@ -23,9 +23,9 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def _async_entry_updated(_hass: HomeAssistant, entry: LoeweConfigEntry) -> None:
-    """Apply menu subentry changes without reloading the serial session."""
+    """Apply menu option changes without reloading the serial session."""
     try:
-        await entry.runtime_data.apply_subentries()
+        await entry.runtime_data.apply_options()
     except (OSError, TimeoutError, ProtocolError, ValueError) as err:
         # Persisted desired commands remain in runtime state and are retried
         # after the next status transition or reconnect.

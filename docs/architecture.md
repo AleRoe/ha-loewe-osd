@@ -10,8 +10,8 @@ explicitly marked as a limitation.
 - Initial device target: Loewe SL420.
 - Protocol baseline: Loewe Control Interface Specification V4.1.1, with Dynamic
   Menus from chapter 8.4.17 and IR handling from chapter 8.4.3.
-- Home Assistant model: one UI-configured TV config entry, zero to two native
-  OSD menu config subentries, native entities, and registered actions.
+- Home Assistant model: one UI-configured TV config entry with a multi-step
+  options flow for two fixed OSD menu slots, native entities, and actions.
 - Execution: fully local and asynchronous.
 - Transport independence: protocol and runtime logic operate on an asynchronous
   reader/writer pair rather than a concrete serial implementation.
@@ -20,9 +20,8 @@ explicitly marked as a limitation.
 
 ```mermaid
 flowchart LR
-    UI[Config and subentry flows] --> Entry[TV ConfigEntry]
-    UI --> Menus[OSD menu subentries]
-    Menus --> Entry
+    UI[Config and options flows] --> Entry[TV ConfigEntry]
+    Entry --> Options[OSD slot options]
     Actions[Home Assistant actions] --> Runtime[LoeweRuntime]
     Entry --> Runtime
     Runtime --> Protocol[LoeweConnection and command builders]
@@ -35,7 +34,7 @@ flowchart LR
 
 | Module | Responsibility |
 | --- | --- |
-| `config_flow.py` | Select and validate an available serial connection; add and reconfigure up to two OSD menu subentries. |
+| `config_flow.py` | Select and validate a serial connection; configure two fixed OSD menu slots through a multi-step options flow. |
 | `transport.py` | Open local or USB serial byte streams. |
 | `protocol.py` | Frame commands, synchronize prompts, serialize exchanges, parse notifications, reconnect, and build protocol commands. |
 | `runtime.py` | Own desired OSD state, bind HA entities to rows, filter IR input, dispatch updates/events, and restore state. |
@@ -70,7 +69,7 @@ busy messages. Other protocol failures use `cannot_connect`.
 
 Setup builds the configured transport, creates `LoeweRuntime`, starts its
 reconnecting protocol session, stores it in `entry.runtime_data`, and forwards
-the three entity platforms. A failed initial session raises
+the four entity platforms. A failed initial session raises
 `ConfigEntryNotReady`.
 
 On successful startup, the runtime sends `ir 0 0 0 0` as crash recovery so a
@@ -78,7 +77,7 @@ receiver lock left by an interrupted earlier process cannot persist in the
 active session. Unload removes platforms and listeners, attempts the same IR
 recovery when required, and closes the stream.
 
-Subentry updates are applied to the live runtime without reloading the transport.
+Options updates are applied to the live runtime without reloading the transport.
 Desired commands remain cached for retry after reconnect or an OSD availability
 transition.
 
@@ -144,11 +143,11 @@ thread.
 
 ## Entry-point model
 
-The television exposes entry-point indices 0 and 1. Each optional OSD menu is a
-native Home Assistant config subentry assigned to exactly one unused slot. A TV
-config entry with no menu subentries is valid. Adding or changing a subentry
-defines its slot; deleting it disables that slot. Both slots can be configured,
-but only one Dynamic Menu can be visible at a time.
+The television exposes fixed entry-point indices 0 and 1. The entry's Configure
+button opens a native options menu with one form per slot. Each form defines the
+Home Automation label, optional remote shortcut, OSD title, entity rows, and an
+enable switch. A TV config entry with both slots disabled is valid. Both slots
+can be enabled, but only one Dynamic Menu can be visible at a time.
 
 An optional shortcut is selected from Appendix 1 keys with subsystem 0. At
 runtime the first-press telegram is matched by command value only, not by
@@ -228,7 +227,7 @@ Protocol notifications are converted to typed event data:
 
 Six actions are registered during `async_setup`: simple message show/clear,
 custom menu, entity menu, dialog, and menu close. Entry-point configuration is
-owned exclusively by config subentries. Schemas validate row count, strict
+owned exclusively by config-entry options. Schemas validate row count, strict
 three-column content, and entity count before runtime I/O. Protocol, transport,
 timeout, and validation failures become translated `HomeAssistantError` action
 failures.
