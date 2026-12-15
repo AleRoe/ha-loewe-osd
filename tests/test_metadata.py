@@ -88,9 +88,14 @@ class MetadataTest(unittest.TestCase):
         self.assertIn("SerialPortSelector()", config_flow_text)
         self.assertIn("await async_scan_serial_ports(self.hass)", config_flow_text)
         self.assertIn(
+            "return await self.async_step_serial(user_input)", config_flow_text
+        )
+        self.assertIn(
             'errors={CONF_DEVICE: "serial_connection_unavailable"}',
             config_flow_text,
         )
+        self.assertNotIn("async_step_esphome", config_flow_text)
+        self.assertNotIn("async_step_global_cache", config_flow_text)
         self.assertNotIn('default="/dev/ttyAMA10"', config_flow_text)
 
     def test_automatic_menu_uses_native_entity_selector(self):

@@ -1,35 +1,14 @@
 {
   "config": {
     "step": {
-      "user": {
-        "title": "Select connection type",
-        "data": {"transport": "Connection type"},
-        "data_description": {
-          "transport": "Choose a local/USB serial port, an ESPHome serial proxy, or a Global Cache serial bridge."
-        }
-      },
       "serial": {
-        "title": "Local serial port",
+        "title": "Select serial connection",
         "data": {
           "device": "Serial connection",
           "baudrate": "Baud rate",
           "parity": "Parity",
           "stopbits": "Stop bits"
         }
-      },
-      "esphome": {
-        "title": "ESPHome serial proxy",
-        "data": {
-          "device": "ESPHome serialx URL",
-          "auth_key": "API encryption key",
-          "baudrate": "Baud rate",
-          "parity": "Parity",
-          "stopbits": "Stop bits"
-        }
-      },
-      "global_cache": {
-        "title": "Global Cache serial bridge",
-        "data": {"host": "Host", "port": "Serial TCP port"}
       }
     },
     "error": {

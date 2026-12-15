@@ -33,7 +33,7 @@ flowchart LR
 
 | Module | Responsibility |
 | --- | --- |
-| `config_flow.py` | Select and validate the transport; configure the managed entry point, shortcut, and automatic menu. |
+| `config_flow.py` | Select and validate an available serial connection; configure the managed entry point, shortcut, and automatic menu. |
 | `transport.py` | Open local/USB serial, ESPHome serial proxy, or transparent TCP byte streams. |
 | `protocol.py` | Frame commands, synchronize prompts, serialize exchanges, parse notifications, reconnect, and build protocol commands. |
 | `runtime.py` | Own desired OSD state, bind HA entities to rows, filter IR input, dispatch updates/events, and restore state. |
@@ -61,7 +61,7 @@ transmit the prompt synchronization, status query, and temporary notification
 subscription required to verify a genuine Loewe endpoint.
 
 Local serial errors are mapped to separate not-found, permission-denied, and
-busy messages. Other transport and protocol failures use `cannot_connect`.
+busy messages. Other protocol failures use `cannot_connect`.
 
 ### Runtime setup and unload
 
@@ -85,23 +85,25 @@ transition.
 `asyncio.StreamWriter`. The upper layers do not depend on transport-specific
 methods.
 
-### Serial and ESPHome
+### Serial
 
 `SerialTransport` uses `serialx[esphome]` 1.15.1 for both local/USB endpoints
 and ESPHome `serial_proxy` URLs. It maps configured parity and stop bits to
 `serialx` enums and passes the optional ESPHome encryption key only for that
-transport. Local serial setup uses Home Assistant's serial-port selector and
-rejects a submitted path unless it is present in the current USB integration
-serial inventory, which is also displayed under **Settings > Connectivity >
-Serial**.
+transport. New setup uses Home Assistant's serial-port selector and rejects a
+submitted path unless it is present in the current USB integration serial
+inventory, which is also displayed under **Settings > Connectivity > Serial**.
+It does not accept arbitrary device paths or TCP endpoints. Existing config
+entries retain runtime support for a previously stored ESPHome transport.
 
-### Global Cache
+### Legacy Global Cache
 
 `TcpTransport` opens the configured host and TCP port with
 `asyncio.open_connection`. Port 4999 is treated as a transparent serial stream;
 serial parameters remain configured on the Global Cache device. The protocol
 writes each complete Loewe command with one writer call so command bytes remain
-together at the bridge boundary.
+together at the bridge boundary. This transport remains supported for existing
+config entries but cannot be selected when creating a new entry.
 
 ## Protocol session
 

@@ -23,7 +23,6 @@ from homeassistant.helpers.selector import (
 )
 
 from .const import (
-    CONF_AUTH_KEY,
     CONF_BAUDRATE,
     CONF_DEVICE,
     CONF_ENTRY_POINT_DESCRIPTION,
@@ -32,23 +31,18 @@ from .const import (
     CONF_ENTRY_POINT_NAME,
     CONF_ENTRY_POINT_REMOTE_KEY,
     CONF_ENTRY_POINT_SLOT,
-    CONF_HOST,
     CONF_MENU_ENABLED,
     CONF_MENU_ENTITY_IDS,
     CONF_MENU_TITLE,
     CONF_PARITY,
-    CONF_PORT,
     CONF_STOPBITS,
     CONF_TRANSPORT,
     DEFAULT_BAUDRATE,
     DEFAULT_ENTRY_POINT_NAME,
-    DEFAULT_GLOBAL_CACHE_PORT,
     DEFAULT_MENU_TITLE,
     DEFAULT_PARITY,
     DEFAULT_STOPBITS,
     DOMAIN,
-    TRANSPORT_ESPHOME,
-    TRANSPORT_GLOBAL_CACHE,
     TRANSPORT_SERIAL,
 )
 from .protocol import IR_KEYS, LoeweConnection, ProtocolError
@@ -89,32 +83,15 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Choose the transport."""
+        """Choose and validate an available serial connection."""
         if self._async_current_entries():
             return self.async_abort(reason="single_instance_allowed")
-        if user_input is not None:
-            return await getattr(
-                self, f"async_step_{user_input[CONF_TRANSPORT]}"
-            )()
-        return self.async_show_form(
-            step_id="user",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_TRANSPORT, default=TRANSPORT_SERIAL): vol.In(
-                        [
-                            TRANSPORT_SERIAL,
-                            TRANSPORT_ESPHOME,
-                            TRANSPORT_GLOBAL_CACHE,
-                        ]
-                    )
-                }
-            ),
-        )
+        return await self.async_step_serial(user_input)
 
     async def async_step_serial(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Configure a Raspberry Pi UART or USB serial adapter."""
+        """Configure a connection from Home Assistant's serial inventory."""
         schema = vol.Schema(
             {
                 vol.Required(CONF_DEVICE): SerialPortSelector(),
@@ -143,40 +120,6 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             TRANSPORT_SERIAL, user_input, schema, "Local serial"
         )
 
-    async def async_step_esphome(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Configure an ESPHome serial_proxy URL."""
-        schema = vol.Schema(
-            {
-                vol.Required(
-                    CONF_DEVICE,
-                    default="esphome://device.local:6053/?port_name=Loewe",
-                ): vol.All(cv.string, vol.Match(r"^esphome://")),
-                vol.Optional(CONF_AUTH_KEY, default=""): cv.string,
-                **SERIAL_SETTINGS,
-            }
-        )
-        return await self._async_validate_step(
-            TRANSPORT_ESPHOME, user_input, schema, "ESPHome serial proxy"
-        )
-
-    async def async_step_global_cache(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Configure Global Cache transparent serial port 4999."""
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_HOST): vol.All(cv.string, vol.Length(min=1)),
-                vol.Required(
-                    CONF_PORT, default=DEFAULT_GLOBAL_CACHE_PORT
-                ): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
-            }
-        )
-        return await self._async_validate_step(
-            TRANSPORT_GLOBAL_CACHE, user_input, schema, "Global Cache"
-        )
-
     async def _async_validate_step(
         self,
         transport_name: str,
@@ -203,7 +146,7 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 _LOGGER.warning(
                     "Could not validate %s endpoint %s: %s",
                     transport_name,
-                    user_input.get(CONF_DEVICE, user_input.get(CONF_HOST, "")),
+                    user_input.get(CONF_DEVICE, ""),
                     err,
                 )
             else:

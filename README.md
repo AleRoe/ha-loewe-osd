@@ -10,8 +10,7 @@ especially chapter 8.4.17.
 
 - Local and USB serial connections through `serialx`, including Raspberry Pi
   UARTs such as `/dev/ttyAMA10`.
-- ESPHome `serial_proxy` connections through the `serialx` ESPHome URL scheme.
-- Global Cache transparent serial-over-TCP connections, normally on port 4999.
+- Serial proxy connections that Home Assistant exposes in its serial inventory.
 - A configurable Loewe Home Automation entry point in slot 0 or 1. The
   integration manages only one enabled slot at a time.
 - An optional remote-control shortcut that opens the configured menu.
@@ -31,7 +30,7 @@ The integration does not use a cloud service.
 - A Loewe television with the Control Interface enabled. Development currently
   targets the SL420 chassis.
 - A bidirectional serial connection with TX, RX, and GND wired correctly, or a
-  compatible serial proxy or bridge.
+  compatible serial proxy exposed by Home Assistant.
 
 The Loewe defaults are 9600 baud, 8 data bits, no parity, and one stop bit.
 
@@ -41,14 +40,14 @@ The Loewe defaults are 9600 baud, 8 data bits, no parity, and one stop bit.
 2. Install **Loewe OSD**.
 3. Restart Home Assistant.
 4. Open **Settings > Devices & services > Add integration > Loewe OSD**.
-5. Select a transport and enter its connection settings.
+5. Select an available serial connection and enter its serial settings.
 
-Only one Loewe OSD config entry is supported. To change the transport or its
-endpoint, remove the config entry and add it again.
+Only one Loewe OSD config entry is supported. To change the connection, remove
+the config entry and add it again.
 
 ## Connection setup
 
-### Local UART or USB serial
+### Available serial connection
 
 Select one of the serial connections currently listed by Home Assistant under
 **Settings > Connectivity > Serial**, then enter its serial parameters. Free-form
@@ -56,22 +55,9 @@ device paths are not accepted. The connection must be visible inside the Home
 Assistant Core container; stable `/dev/serial/by-id/...` paths are preferable
 for USB adapters when available.
 
-### ESPHome serial proxy
-
-Configure an ESPHome `serial_proxy` and enter a URL such as:
-
-```text
-esphome://loewe-proxy.local:6053/?port_name=Loewe
-```
-
-Enter the ESPHome API encryption key separately. The proxy must use the same
-serial parameters as the television.
-
-### Global Cache
-
-Enter the bridge host and transparent serial TCP port, normally `4999`.
-Configure baud rate, parity, and stop bits on the Global Cache device itself.
-The integration does not send `set_SERIAL` commands.
+Existing config entries created with an earlier release retain runtime support
+for their stored ESPHome or Global Cache transport. New entries can only be
+created from Home Assistant's current serial inventory.
 
 ### Connection validation
 
