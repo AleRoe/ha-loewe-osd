@@ -9,6 +9,7 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant import config_entries
+from homeassistant.components.usb import async_scan_serial_ports
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
@@ -18,6 +19,7 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    SerialPortSelector,
 )
 
 from .const import (
@@ -115,10 +117,28 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         """Configure a Raspberry Pi UART or USB serial adapter."""
         schema = vol.Schema(
             {
-                vol.Required(CONF_DEVICE, default="/dev/ttyAMA10"): cv.string,
+                vol.Required(CONF_DEVICE): SerialPortSelector(),
                 **SERIAL_SETTINGS,
             }
         )
+        if user_input is not None:
+            try:
+                available_devices = {
+                    port.device for port in await async_scan_serial_ports(self.hass)
+                }
+            except OSError as err:
+                _LOGGER.warning("Could not list available serial connections: %s", err)
+                return self.async_show_form(
+                    step_id=TRANSPORT_SERIAL,
+                    data_schema=schema,
+                    errors={"base": "serial_connections_unavailable"},
+                )
+            if user_input[CONF_DEVICE] not in available_devices:
+                return self.async_show_form(
+                    step_id=TRANSPORT_SERIAL,
+                    data_schema=schema,
+                    errors={CONF_DEVICE: "serial_connection_unavailable"},
+                )
         return await self._async_validate_step(
             TRANSPORT_SERIAL, user_input, schema, "Local serial"
         )

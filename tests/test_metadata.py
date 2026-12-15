@@ -31,6 +31,7 @@ class MetadataTest(unittest.TestCase):
         self.assertTrue(manifest["config_flow"])
         self.assertTrue(manifest["single_config_entry"])
         self.assertEqual(manifest["iot_class"], "local_push")
+        self.assertIn("usb", manifest["dependencies"])
         self.assertEqual(hacs["homeassistant"], "2026.12.1")
 
     def test_every_action_has_translation_and_icon(self):
@@ -78,6 +79,19 @@ class MetadataTest(unittest.TestCase):
 
         self.assertIn('"label": key.name', config_flow_text)
         self.assertIn("if key.subsystem == 0", config_flow_text)
+
+    def test_local_serial_uses_available_connection_selector(self):
+        """Offer and accept only serial connections currently known to HA."""
+        config_flow_text = (COMPONENT / "config_flow.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("SerialPortSelector()", config_flow_text)
+        self.assertIn("await async_scan_serial_ports(self.hass)", config_flow_text)
+        self.assertIn(
+            'errors={CONF_DEVICE: "serial_connection_unavailable"}',
+            config_flow_text,
+        )
+        self.assertNotIn('default="/dev/ttyAMA10"', config_flow_text)
 
     def test_automatic_menu_uses_native_entity_selector(self):
         """Configure the automatic menu with a native multi-entity selector."""

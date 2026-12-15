@@ -50,10 +50,11 @@ endpoint, remove the config entry and add it again.
 
 ### Local UART or USB serial
 
-Enter the serial device path and serial parameters. The flow suggests
-`/dev/ttyAMA10` for a Raspberry Pi 5, but a stable
-`/dev/serial/by-id/...` path is preferable for USB adapters when available.
-The device must be visible inside the Home Assistant Core container.
+Select one of the serial connections currently listed by Home Assistant under
+**Settings > Connectivity > Serial**, then enter its serial parameters. Free-form
+device paths are not accepted. The connection must be visible inside the Home
+Assistant Core container; stable `/dev/serial/by-id/...` paths are preferable
+for USB adapters when available.
 
 ### ESPHome serial proxy
 
@@ -208,8 +209,8 @@ handling is defensively re-enabled before restoration.
 
 ## Troubleshooting
 
-- **Serial port not found:** Check **Settings > System > Hardware** and use the
-  exact path shown by Home Assistant. Prefer `/dev/serial/by-id/...` for USB
+- **Serial connection unavailable:** Check **Settings > Connectivity > Serial**
+  and select a connection shown there. Prefer `/dev/serial/by-id/...` for USB
   adapters when available.
 - **Permission denied:** Verify that Home Assistant OS or the Core container can
   access the serial device.

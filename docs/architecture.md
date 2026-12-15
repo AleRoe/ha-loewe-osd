@@ -90,7 +90,10 @@ methods.
 `SerialTransport` uses `serialx[esphome]` 1.15.1 for both local/USB endpoints
 and ESPHome `serial_proxy` URLs. It maps configured parity and stop bits to
 `serialx` enums and passes the optional ESPHome encryption key only for that
-transport.
+transport. Local serial setup uses Home Assistant's serial-port selector and
+rejects a submitted path unless it is present in the current USB integration
+serial inventory, which is also displayed under **Settings > Connectivity >
+Serial**.
 
 ### Global Cache
 
