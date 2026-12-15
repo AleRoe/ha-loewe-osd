@@ -44,18 +44,3 @@ show_dialog:
       selector:
         text:
 close_menu: {}
-set_entry_point:
-  fields:
-    entry_id:
-      required: true
-      selector:
-        number:
-          min: 0
-          max: 1
-          mode: box
-    name:
-      selector:
-        text:
-    description:
-      selector:
-        text:

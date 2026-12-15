@@ -10,8 +10,8 @@ explicitly marked as a limitation.
 - Initial device target: Loewe SL420.
 - Protocol baseline: Loewe Control Interface Specification V4.1.1, with Dynamic
   Menus from chapter 8.4.17 and IR handling from chapter 8.4.3.
-- Home Assistant model: one UI-configured config entry with options, native
-  entities, and registered actions.
+- Home Assistant model: one UI-configured TV config entry, zero to two native
+  OSD menu config subentries, native entities, and registered actions.
 - Execution: fully local and asynchronous.
 - Transport independence: protocol and runtime logic operate on an asynchronous
   reader/writer pair rather than a concrete serial implementation.
@@ -20,26 +20,28 @@ explicitly marked as a limitation.
 
 ```mermaid
 flowchart LR
-    UI[Config and options flows] --> Entry[ConfigEntry]
+    UI[Config and subentry flows] --> Entry[TV ConfigEntry]
+    UI --> Menus[OSD menu subentries]
+    Menus --> Entry
     Actions[Home Assistant actions] --> Runtime[LoeweRuntime]
     Entry --> Runtime
     Runtime --> Protocol[LoeweConnection and command builders]
     Protocol --> Transport[StreamTransport]
     Transport --> TV[Loewe Control Interface]
     Runtime --> Dispatch[HA dispatcher]
-    Dispatch --> Entities[Connection, power mode, OSD event]
+    Dispatch --> Entities[Connection, power mode, OSD event, notifications]
     State[HA state and registries] --> Runtime
 ```
 
 | Module | Responsibility |
 | --- | --- |
-| `config_flow.py` | Select and validate an available serial connection; configure the managed entry point, shortcut, and automatic menu. |
+| `config_flow.py` | Select and validate an available serial connection; add and reconfigure up to two OSD menu subentries. |
 | `transport.py` | Open local or USB serial byte streams. |
 | `protocol.py` | Frame commands, synchronize prompts, serialize exchanges, parse notifications, reconnect, and build protocol commands. |
 | `runtime.py` | Own desired OSD state, bind HA entities to rows, filter IR input, dispatch updates/events, and restore state. |
 | `services.py` | Register actions once and dispatch calls to the loaded runtime. |
 | `__init__.py` | Manage config-entry setup, runtime data, updates, and unload. |
-| `entity.py` and platforms | Expose push-updated connection, power-mode, and OSD event entities. |
+| `entity.py` and platforms | Expose push-updated connection, power-mode, OSD event, and notification entities. |
 
 `ConfigEntry.runtime_data` stores the single `LoeweRuntime`. Entities do not
 perform I/O in their properties; runtime callbacks update cached state and
@@ -76,7 +78,7 @@ receiver lock left by an interrupted earlier process cannot persist in the
 active session. Unload removes platforms and listeners, attempts the same IR
 recovery when required, and closes the stream.
 
-Options updates are applied to the live runtime without reloading the transport.
+Subentry updates are applied to the live runtime without reloading the transport.
 Desired commands remain cached for retry after reconnect or an OSD availability
 transition.
 
@@ -126,13 +128,15 @@ hexadecimal data, and printable data without allowing an unbounded log payload.
 
 ## Home Assistant state model
 
-The integration creates one device and three entities:
+The integration creates one device and four entities:
 
 - A connectivity binary sensor whose availability and state follow the protocol
   connection.
 - A power-mode sensor populated from `status`, with sub-mode, PIP, and recording
   attributes.
 - An event entity for `onOpen`, `onClose`, `onKey`, `onSelect`, and `onEntry`.
+- A notification entity for standard Home Assistant `notify.send_message`
+  calls, including messages triggered by unrelated events such as a doorbell.
 
 Entity and event dispatcher handlers are event-loop callbacks. This avoids the
 thread-safety violation caused by calling `async_write_ha_state` from an executor
@@ -140,16 +144,16 @@ thread.
 
 ## Entry-point model
 
-The television exposes entry-point indices 0 and 1, but this integration manages
-one enabled entry point at a time. Options retain the set of slots previously
-managed by the integration. When the user changes index, the runtime disables
-the stale managed slot before defining the selected slot. Slots never selected
-by the integration are not modified.
+The television exposes entry-point indices 0 and 1. Each optional OSD menu is a
+native Home Assistant config subentry assigned to exactly one unused slot. A TV
+config entry with no menu subentries is valid. Adding or changing a subentry
+defines its slot; deleting it disables that slot. Both slots can be configured,
+but only one Dynamic Menu can be visible at a time.
 
 An optional shortcut is selected from Appendix 1 keys with subsystem 0. At
 runtime the first-press telegram is matched by command value only, not by
 subsystem, because the TV can report a different subsystem for the active input.
-The shortcut is converted to the same typed `onEntry` event as the Loewe menu.
+Each shortcut is converted to the same typed `onEntry` event as its Loewe menu.
 It does not expose general remote-control events.
 
 ## Dynamic Menu model
@@ -184,7 +188,7 @@ activated while the television is still processing the open command.
 
 The runtime retains the last menu definition. When status changes from an
 OSD-unavailable mode to `tv`, `radio`, or `audio`, it schedules restoration of
-the managed entry point and any still-open menu. Restoration first enables the
+all configured entry points and any still-open menu. Restoration first enables the
 physical IR receiver defensively, then rebuilds the menu and reacquires IR input.
 
 ## IR ownership while a menu is open
@@ -222,11 +226,12 @@ Protocol notifications are converted to typed event data:
 - Bound entity menus add `entity_id` and `selected` for the current row.
 - Original protocol parameters remain in `values`.
 
-Seven actions are registered during `async_setup`: simple message show/clear,
-custom menu, entity menu, dialog, menu close, and entry-point update. Schemas
-validate row count, strict three-column content, entity count, and entry index
-before runtime I/O. Protocol, transport, timeout, and validation failures become
-translated `HomeAssistantError` action failures.
+Six actions are registered during `async_setup`: simple message show/clear,
+custom menu, entity menu, dialog, and menu close. Entry-point configuration is
+owned exclusively by config subentries. Schemas validate row count, strict
+three-column content, and entity count before runtime I/O. Protocol, transport,
+timeout, and validation failures become translated `HomeAssistantError` action
+failures.
 
 ## Safety and failure boundaries
 
@@ -250,8 +255,10 @@ status, notification, OSD, entry-point, and transient IR-control commands.
   specification differently; they require hardware verification.
 - **Single config entry:** A second television cannot be configured without an
   architectural change to action routing and unique runtime selection.
-- **One managed entry point:** Index 0 or 1 is selectable, but two independent
-  menu configurations are not supported.
+- **Two-slot maximum:** The television exposes only entry-point indices 0 and
+  1, so a third configured OSD menu is not possible.
+- **One visible Dynamic Menu:** Configuring both slots does not allow both menus
+  to be displayed simultaneously; opening one replaces the other.
 - **No direct entity control:** OK produces an event only; automations must
   decide what action is safe for the selected entity.
 - **System-language localization:** The OSD is not associated with a logged-in

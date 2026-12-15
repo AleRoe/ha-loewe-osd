@@ -9,27 +9,32 @@ from typing import Any
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.components.usb import SerialDevice, async_scan_serial_ports
-from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlow
+from homeassistant.config_entries import (
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlowResult,
+    ConfigSubentry,
+    ConfigSubentryFlow,
+    SubentryFlowResult,
+)
 from homeassistant.core import callback
-from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.selector import (
     EntitySelector,
     EntitySelectorConfig,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
 )
 
 from .const import (
     CONF_BAUDRATE,
     CONF_DEVICE,
     CONF_ENTRY_POINT_DESCRIPTION,
-    CONF_ENTRY_POINT_ENABLED,
-    CONF_ENTRY_POINT_MANAGED_SLOTS,
     CONF_ENTRY_POINT_NAME,
     CONF_ENTRY_POINT_REMOTE_KEY,
     CONF_ENTRY_POINT_SLOT,
-    CONF_MENU_ENABLED,
     CONF_MENU_ENTITY_IDS,
     CONF_MENU_TITLE,
     CONF_PARITY,
@@ -40,9 +45,16 @@ from .const import (
     DEFAULT_PARITY,
     DEFAULT_STOPBITS,
     DOMAIN,
+    SUBENTRY_TYPE_MENU,
     TRANSPORT_SERIAL,
 )
-from .protocol import IR_KEYS, LoeweConnection, ProtocolError
+from .protocol import (
+    IR_KEYS,
+    LoeweConnection,
+    ProtocolError,
+    entry_point,
+    list_menu,
+)
 from .transport import transport_from_config
 
 _LOGGER = logging.getLogger(__name__)
@@ -137,11 +149,13 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     VERSION = 1
 
-    @staticmethod
+    @classmethod
     @callback
-    def async_get_options_flow(config_entry: ConfigEntry) -> LoeweOptionsFlow:
-        """Create the entry-point options flow."""
-        return LoeweOptionsFlow()
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        """Return the OSD menu subentry supported by this integration."""
+        return {SUBENTRY_TYPE_MENU: LoeweMenuSubentryFlow}
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -240,107 +254,189 @@ def _connection_error_key(err: BaseException) -> str:
     return "cannot_connect"
 
 
-class LoeweOptionsFlow(OptionsFlow):
-    """Configure the integration's entry point and automatic OSD menu."""
+def _menu_schema(
+    defaults: dict[str, Any], available_slots: set[int], *, read_only_slot: bool
+) -> vol.Schema:
+    """Build a native Home Assistant form for one OSD menu."""
+    selected_slot = int(defaults.get(CONF_ENTRY_POINT_SLOT, min(available_slots)))
+    slot_options = [
+        {"value": str(slot), "label": f"Slot {slot}"}
+        for slot in sorted(available_slots)
+    ]
+    return vol.Schema(
+        {
+            vol.Required(
+                CONF_ENTRY_POINT_SLOT, default=str(selected_slot)
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=slot_options,
+                    mode=SelectSelectorMode.DROPDOWN,
+                    read_only=read_only_slot,
+                )
+            ),
+            vol.Required(
+                CONF_ENTRY_POINT_NAME,
+                default=defaults.get(CONF_ENTRY_POINT_NAME, DEFAULT_ENTRY_POINT_NAME),
+            ): TextSelector(TextSelectorConfig()),
+            vol.Optional(
+                CONF_ENTRY_POINT_DESCRIPTION,
+                default=defaults.get(CONF_ENTRY_POINT_DESCRIPTION, ""),
+            ): TextSelector(TextSelectorConfig()),
+            vol.Optional(
+                CONF_ENTRY_POINT_REMOTE_KEY,
+                default=defaults.get(CONF_ENTRY_POINT_REMOTE_KEY, ""),
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=[
+                        {"value": "", "label": "None"},
+                        *(
+                            {"value": key.value, "label": key.name}
+                            for key in IR_KEYS
+                            if key.subsystem == 0
+                        ),
+                    ],
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            vol.Required(
+                CONF_MENU_TITLE,
+                default=defaults.get(CONF_MENU_TITLE, DEFAULT_MENU_TITLE),
+            ): TextSelector(TextSelectorConfig()),
+            vol.Required(
+                CONF_MENU_ENTITY_IDS,
+                default=defaults.get(CONF_MENU_ENTITY_IDS, []),
+            ): EntitySelector(EntitySelectorConfig(multiple=True)),
+        }
+    )
 
-    async def async_step_init(
+
+def _normalized_menu_data(user_input: dict[str, Any]) -> dict[str, Any]:
+    """Normalize one submitted menu definition for storage."""
+    return {
+        CONF_ENTRY_POINT_SLOT: int(user_input[CONF_ENTRY_POINT_SLOT]),
+        CONF_ENTRY_POINT_NAME: str(user_input[CONF_ENTRY_POINT_NAME]).strip(),
+        CONF_ENTRY_POINT_DESCRIPTION: str(
+            user_input.get(CONF_ENTRY_POINT_DESCRIPTION, "")
+        ).strip(),
+        CONF_ENTRY_POINT_REMOTE_KEY: str(
+            user_input.get(CONF_ENTRY_POINT_REMOTE_KEY, "")
+        ),
+        CONF_MENU_TITLE: str(user_input[CONF_MENU_TITLE]).strip(),
+        CONF_MENU_ENTITY_IDS: list(user_input[CONF_MENU_ENTITY_IDS]),
+    }
+
+
+def _menu_errors(
+    entry: ConfigEntry,
+    data: dict[str, Any],
+    current_subentry: ConfigSubentry | None,
+) -> dict[str, str]:
+    """Validate one menu and return translated field errors."""
+    errors: dict[str, str] = {}
+    if not data[CONF_ENTRY_POINT_NAME]:
+        errors[CONF_ENTRY_POINT_NAME] = "menu_name_required"
+    if not data[CONF_MENU_TITLE]:
+        errors[CONF_MENU_TITLE] = "menu_title_required"
+    entity_ids = data[CONF_MENU_ENTITY_IDS]
+    if not entity_ids:
+        errors[CONF_MENU_ENTITY_IDS] = "menu_entities_required"
+    elif len(entity_ids) > 10:
+        errors[CONF_MENU_ENTITY_IDS] = "too_many_menu_entities"
+
+    other_menus = (
+        subentry
+        for subentry in entry.get_subentries_of_type(SUBENTRY_TYPE_MENU)
+        if current_subentry is None
+        or subentry.subentry_id != current_subentry.subentry_id
+    )
+    other_data = [subentry.data for subentry in other_menus]
+    if any(
+        int(menu[CONF_ENTRY_POINT_SLOT]) == data[CONF_ENTRY_POINT_SLOT]
+        for menu in other_data
+    ):
+        errors[CONF_ENTRY_POINT_SLOT] = "menu_slot_already_configured"
+    remote_key = data[CONF_ENTRY_POINT_REMOTE_KEY]
+    if remote_key and any(
+        menu.get(CONF_ENTRY_POINT_REMOTE_KEY) == remote_key for menu in other_data
+    ):
+        errors[CONF_ENTRY_POINT_REMOTE_KEY] = "remote_key_already_configured"
+
+    try:
+        entry_point(
+            data[CONF_ENTRY_POINT_SLOT],
+            data[CONF_ENTRY_POINT_NAME],
+            data[CONF_ENTRY_POINT_DESCRIPTION],
+        )
+        list_menu(data[CONF_MENU_TITLE], [("", "", "")])
+    except ValueError:
+        errors["base"] = "invalid_menu_configuration"
+    return errors
+
+
+class LoeweMenuSubentryFlow(ConfigSubentryFlow):
+    """Add and reconfigure one optional Loewe OSD menu."""
+
+    async def async_step_user(
         self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Configure the entry point, remote shortcut, and automatic menu."""
-        current = self.config_entry.options
+    ) -> SubentryFlowResult:
+        """Add an OSD menu in an available television slot."""
+        entry = self._get_entry()
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="entry_not_loaded")
+        occupied_slots = {
+            int(subentry.data[CONF_ENTRY_POINT_SLOT])
+            for subentry in entry.get_subentries_of_type(SUBENTRY_TYPE_MENU)
+        }
+        available_slots = {0, 1} - occupied_slots
+        if not available_slots:
+            return self.async_abort(reason="all_menu_slots_configured")
+        return await self._async_step_menu(user_input, available_slots, None)
+
+    async def async_step_reconfigure(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Change an existing OSD menu without reloading the TV connection."""
+        subentry = self._get_reconfigure_subentry()
+        slot = int(subentry.data[CONF_ENTRY_POINT_SLOT])
+        return await self._async_step_menu(user_input, {slot}, subentry)
+
+    async def _async_step_menu(
+        self,
+        user_input: dict[str, Any] | None,
+        available_slots: set[int],
+        subentry: ConfigSubentry | None,
+    ) -> SubentryFlowResult:
+        """Render and validate the shared add/reconfigure menu form."""
+        entry = self._get_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
-            menu_entity_ids = list(user_input[CONF_MENU_ENTITY_IDS])
-            if user_input[CONF_MENU_ENABLED] and not menu_entity_ids:
-                errors[CONF_MENU_ENTITY_IDS] = "menu_entities_required"
-            elif len(menu_entity_ids) > 10:
-                errors[CONF_MENU_ENTITY_IDS] = "too_many_menu_entities"
+            data = _normalized_menu_data(user_input)
+            errors = _menu_errors(entry, data, subentry)
+            if not errors:
+                title = data[CONF_ENTRY_POINT_NAME]
+                if subentry is None:
+                    return self.async_create_entry(
+                        title=title,
+                        data=data,
+                        unique_id=f"slot_{data[CONF_ENTRY_POINT_SLOT]}",
+                    )
+                return self.async_update_and_abort(
+                    entry,
+                    subentry,
+                    title=title,
+                    data=data,
+                )
 
-        if user_input is not None and not errors:
-            slot = int(user_input[CONF_ENTRY_POINT_SLOT])
-            managed_slots = {
-                int(value)
-                for value in current.get(CONF_ENTRY_POINT_MANAGED_SLOTS, [])
-                if int(value) in (0, 1)
-            }
-            managed_slots.add(slot)
-            return self.async_create_entry(
-                data={
-                    **current,
-                    CONF_ENTRY_POINT_ENABLED: user_input[CONF_ENTRY_POINT_ENABLED],
-                    CONF_ENTRY_POINT_SLOT: slot,
-                    CONF_ENTRY_POINT_NAME: user_input[CONF_ENTRY_POINT_NAME],
-                    CONF_ENTRY_POINT_DESCRIPTION: user_input[
-                        CONF_ENTRY_POINT_DESCRIPTION
-                    ],
-                    CONF_ENTRY_POINT_MANAGED_SLOTS: sorted(managed_slots),
-                    CONF_ENTRY_POINT_REMOTE_KEY: user_input[
-                        CONF_ENTRY_POINT_REMOTE_KEY
-                    ],
-                    CONF_MENU_ENABLED: user_input[CONF_MENU_ENABLED],
-                    CONF_MENU_TITLE: user_input[CONF_MENU_TITLE],
-                    CONF_MENU_ENTITY_IDS: menu_entity_ids,
-                }
-            )
-
-        defaults = {**current, **(user_input or {})}
-
+        defaults = {
+            **({} if subentry is None else dict(subentry.data)),
+            **(user_input or {}),
+        }
         return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_ENTRY_POINT_ENABLED,
-                        default=defaults.get(CONF_ENTRY_POINT_ENABLED, False),
-                    ): cv.boolean,
-                    vol.Required(
-                        CONF_ENTRY_POINT_SLOT,
-                        default=str(defaults.get(CONF_ENTRY_POINT_SLOT, 0)),
-                    ): SelectSelector(
-                        SelectSelectorConfig(
-                            options=["0", "1"],
-                            mode=SelectSelectorMode.DROPDOWN,
-                        )
-                    ),
-                    vol.Required(
-                        CONF_ENTRY_POINT_NAME,
-                        default=defaults.get(
-                            CONF_ENTRY_POINT_NAME, DEFAULT_ENTRY_POINT_NAME
-                        ),
-                    ): vol.All(cv.string, vol.Length(min=1)),
-                    vol.Optional(
-                        CONF_ENTRY_POINT_DESCRIPTION,
-                        default=defaults.get(CONF_ENTRY_POINT_DESCRIPTION, ""),
-                    ): cv.string,
-                    vol.Optional(
-                        CONF_ENTRY_POINT_REMOTE_KEY,
-                        default=defaults.get(CONF_ENTRY_POINT_REMOTE_KEY, ""),
-                    ): SelectSelector(
-                        SelectSelectorConfig(
-                            options=[
-                                {"value": "", "label": "None"},
-                                *(
-                                    {"value": key.value, "label": key.name}
-                                    for key in IR_KEYS
-                                    if key.subsystem == 0
-                                ),
-                            ],
-                            mode=SelectSelectorMode.DROPDOWN,
-                        )
-                    ),
-                    vol.Required(
-                        CONF_MENU_ENABLED,
-                        default=defaults.get(CONF_MENU_ENABLED, False),
-                    ): cv.boolean,
-                    vol.Required(
-                        CONF_MENU_TITLE,
-                        default=defaults.get(CONF_MENU_TITLE, DEFAULT_MENU_TITLE),
-                    ): vol.All(cv.string, vol.Length(min=1)),
-                    vol.Optional(
-                        CONF_MENU_ENTITY_IDS,
-                        default=defaults.get(CONF_MENU_ENTITY_IDS, []),
-                    ): EntitySelector(EntitySelectorConfig(multiple=True)),
-                }
+            step_id="user" if subentry is None else "reconfigure",
+            data_schema=_menu_schema(
+                defaults,
+                available_slots,
+                read_only_slot=subentry is not None,
             ),
             errors=errors,
         )

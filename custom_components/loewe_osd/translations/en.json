@@ -30,36 +30,68 @@
       "single_instance_allowed": "Only one Loewe TV is supported in this initial release."
     }
   },
-  "options": {
-    "step": {
-      "init": {
-        "title": "Home Automation entry point",
-        "description": "Configure the integration's single entry point. Choosing another slot disables the slot previously managed by this integration.",
-        "data": {
-          "entry_point_enabled": "Enabled",
-          "entry_point_slot": "Slot",
-          "entry_point_name": "Name",
-          "entry_point_description": "Description",
-          "entry_point_remote_key": "Remote-Key",
-          "menu_enabled": "Automatic OSD menu",
-          "menu_title": "Menu title",
-          "menu_entity_ids": "Menu entities"
+  "config_subentries": {
+    "osd_menu": {
+      "entry_type": "OSD menu",
+      "initiate_flow": {
+        "user": "Add OSD menu",
+        "reconfigure": "Change OSD menu"
+      },
+      "step": {
+        "user": {
+          "title": "Add OSD menu",
+          "description": "Add a menu to one of the television's two Home Automation slots.",
+          "data": {
+            "entry_point_slot": "Home Automation slot",
+            "entry_point_name": "Name",
+            "entry_point_description": "Description",
+            "entry_point_remote_key": "Remote shortcut",
+            "menu_title": "Menu title",
+            "menu_entity_ids": "Menu entities"
+          },
+          "data_description": {
+            "entry_point_slot": "Select an available television slot.",
+            "entry_point_name": "Label shown in the television's Home Automation menu.",
+            "entry_point_description": "Optional secondary text shown by the television.",
+            "entry_point_remote_key": "Optionally open this menu directly with a remote-control key.",
+            "menu_title": "Title displayed at the top of the television menu.",
+            "menu_entity_ids": "Select one to ten entities. The columns show entity name, assigned room (if any), and localized live state."
+          }
         },
-        "data_description": {
-          "entry_point_enabled": "Show this entry point in the television's Home Automation menu.",
-          "entry_point_slot": "Use Loewe entry point 0 or 1.",
-          "entry_point_name": "Label shown in the Home Automation menu.",
-          "entry_point_description": "Optional secondary text shown by the television.",
-          "entry_point_remote_key": "Optional key to activate menu",
-          "menu_enabled": "Open the configured entity menu when the entry point or remote key is activated.",
-          "menu_title": "Title displayed at the top of the television menu.",
-          "menu_entity_ids": "Select one to ten entities. The columns show entity name, assigned room (if any), and localized live state."
+        "reconfigure": {
+          "title": "Change OSD menu",
+          "description": "Change this menu. Its assigned Home Automation slot cannot be changed.",
+          "data": {
+            "entry_point_slot": "Home Automation slot",
+            "entry_point_name": "Name",
+            "entry_point_description": "Description",
+            "entry_point_remote_key": "Remote shortcut",
+            "menu_title": "Menu title",
+            "menu_entity_ids": "Menu entities"
+          },
+          "data_description": {
+            "entry_point_slot": "The television slot assigned when this menu was added.",
+            "entry_point_name": "Label shown in the television's Home Automation menu.",
+            "entry_point_description": "Optional secondary text shown by the television.",
+            "entry_point_remote_key": "Optionally open this menu directly with a remote-control key.",
+            "menu_title": "Title displayed at the top of the television menu.",
+            "menu_entity_ids": "Select one to ten entities. The columns show entity name, assigned room (if any), and localized live state."
+          }
         }
+      },
+      "error": {
+        "menu_name_required": "Enter a name for the Home Automation menu.",
+        "menu_title_required": "Enter a title for the OSD menu.",
+        "menu_entities_required": "Select at least one entity.",
+        "too_many_menu_entities": "Select no more than ten entities.",
+        "menu_slot_already_configured": "This Home Automation slot is already in use.",
+        "remote_key_already_configured": "This remote shortcut is already assigned to another menu.",
+        "invalid_menu_configuration": "One or more values cannot be sent to the television. Shorten the text and remove control characters."
+      },
+      "abort": {
+        "entry_not_loaded": "The Loewe TV must be connected before an OSD menu can be added.",
+        "all_menu_slots_configured": "Both Home Automation slots already have an OSD menu."
       }
-    },
-    "error": {
-      "menu_entities_required": "Select at least one entity when the automatic OSD menu is enabled.",
-      "too_many_menu_entities": "Select no more than ten entities."
     }
   },
   "entity": {
@@ -71,6 +103,9 @@
     },
     "event": {
       "remote_event": {"name": "OSD event"}
+    },
+    "notify": {
+      "notifications": {"name": "Notifications"}
     }
   },
   "services": {
@@ -119,21 +154,6 @@
     "close_menu": {
       "name": "Close menu",
       "description": "Close the dynamic menu and clear its definition."
-    },
-    "set_entry_point": {
-      "name": "Set entry point",
-      "description": "Define or disable one of the two Home Automation menu entry points.",
-      "fields": {
-        "entry_id": {"name": "Entry ID", "description": "Entry point 0 or 1."},
-        "name": {
-          "name": "Name",
-          "description": "Entry point name. Omit it to disable this entry point."
-        },
-        "description": {
-          "name": "Description",
-          "description": "Optional text shown below the entry point."
-        }
-      }
     }
   },
   "exceptions": {

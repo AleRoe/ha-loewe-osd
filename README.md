@@ -14,14 +14,15 @@ especially chapter 8.4.17.
 - Any serial connection currently exposed by Home Assistant and supported by
   `serialx`, including local UARTs such as `/dev/ttyAMA10` and USB serial
   adapters.
-- A configurable Loewe Home Automation entry point in slot 0 or 1. The
-  integration manages only one enabled slot at a time.
-- An optional remote-control shortcut that opens the configured menu.
+- Zero, one, or two configurable OSD menus, each assigned to an available
+  Loewe Home Automation slot.
+- An optional remote-control shortcut for each configured menu.
 - Interactive dynamic list menus, message dialogs, and simple messages.
 - Entity menus with live Home Assistant state updates.
 - A native Home Assistant event entity for `onOpen`, `onClose`, `onKey`,
   `onSelect`, and `onEntry`.
 - Connection and television power-mode entities.
+- A native notification entity for event-driven messages such as a doorbell.
 - Serialized bidirectional communication, prompt synchronization, automatic
   reconnection, and OSD restoration after standby.
 
@@ -107,20 +108,31 @@ and the integration retries with exponential backoff. Reconnecting the same
 stable serial identifier restores the session automatically. To use a
 different serial connection, remove the config entry and set it up again.
 
-## Entry point and automatic menu
+## OSD menu configuration
 
-After setup, select **Configure** on the integration. The options flow provides:
+The serial connection is the single Loewe TV config entry. It is valid without
+any menus and still provides status, event, and notification entities.
 
-- **Enabled**: show or hide the integration's Home Automation entry point.
-- **Slot**: use Loewe entry-point index 0 or 1.
-- **Name and description**: text displayed in the television menu.
-- **Remote-Key**: optional shortcut selected from the known subsystem 0 keys.
-- **Automatic OSD menu**: open an entity menu from the entry point or shortcut.
-- **Menu title and entities**: select one to ten Home Assistant entities.
+To configure a menu, open **Settings > Devices & services > Loewe TV OSD
+Menu**, select the **Loewe TV** entry, select **Configure**, and then select
+**Add OSD menu**. This uses Home Assistant's native config-subentry UI. Each OSD
+menu provides:
 
-Changing from slot 0 to slot 1, or back, disables the previously managed slot.
-A slot never selected by this integration is left untouched. Option changes are
-applied to the active runtime without reloading the transport.
+- **Home Automation slot**: one of the television's currently unused slots,
+  `0` or `1`.
+- **Name and description**: text displayed in the television's Home Automation
+  menu.
+- **Remote shortcut**: an optional shortcut selected from the known subsystem
+  0 keys.
+- **Menu title and entities**: one to ten Home Assistant entities.
+
+Added menus appear as separate items under the TV config entry and can be
+reconfigured or deleted with the standard Home Assistant controls. A slot is
+fixed for the lifetime of its menu; delete the menu and add it again to choose
+the other slot. Deleting a menu disables its Home Automation slot on the TV.
+Changes are applied without reloading the serial connection. Both slots can be
+configured, although the television can display only one Dynamic Menu at a
+time.
 
 The shortcut matches the first telegram by command value; the received IR
 subsystem is deliberately not part of the match. Repeat and release telegrams
@@ -171,6 +183,7 @@ The integration never changes the EEPROM-persistent `config ir` setting.
 | Connection binary sensor | Reports whether the protocol session is connected. |
 | Power mode sensor | Exposes the Loewe power mode plus sub-mode, PIP, and recording attributes. |
 | OSD event entity | Emits interactive Dynamic Menu and entry-point events. |
+| Notifications | Sends a non-interactive message using Home Assistant's native `notify.send_message` action. |
 
 All entities belong to one Loewe SL420 device and become unavailable when the
 transport is disconnected.
@@ -185,7 +198,6 @@ transport is disconnected.
 | `loewe_osd.show_entity_menu` | Open a live menu for one to ten entities. |
 | `loewe_osd.show_dialog` | Open an interactive message dialog. |
 | `loewe_osd.close_menu` | Close and undefine the current Dynamic Menu. |
-| `loewe_osd.set_entry_point` | Define or disable the integration's managed entry point. |
 
 `show_menu` deliberately accepts only rows containing exactly three strings;
 one- and two-column definitions are rejected.
@@ -199,8 +211,6 @@ Action fields:
   contains one to ten entities.
 - `show_dialog`: `title` and `message` are required; `ok_label` defaults to
   `OK`.
-- `set_entry_point`: `entry_id` is `0` or `1`; `name` defines the entry and is
-  omitted to disable it; `description` is optional secondary text.
 - `clear_message` and `close_menu` have no fields.
 
 ```yaml
@@ -219,6 +229,17 @@ data:
   entity_ids:
     - light.kitchen
     - sensor.outside_temperature
+```
+
+For ordinary event-driven messages, use Home Assistant's standard notify
+action and target the integration's **Notifications** entity:
+
+```yaml
+action: notify.send_message
+target:
+  entity_id: notify.loewe_tv_notifications
+data:
+  message: Someone is at the door
 ```
 
 ## Event data
@@ -249,7 +270,7 @@ entity when the automation runs.
 The protocol client reconnects with exponential backoff. On each connection it
 resynchronizes at the command prompt, reads status, and restores the required
 notification subscriptions. When the main TV user interface becomes available,
-the runtime redefines the managed entry point and restores an open menu. IR
+the runtime redefines all configured entry points and restores an open menu. IR
 handling is defensively re-enabled before restoration.
 
 ## Troubleshooting
@@ -270,7 +291,9 @@ handling is defensively re-enabled before restoration.
 
 - The initial supported hardware target is the Loewe SL420 chassis.
 - Only one television/config entry is supported.
-- Only one of entry-point slot 0 or 1 is enabled by the integration at a time.
+- At most two OSD menus can be configured because the television exposes two
+  Home Automation slots.
+- Only one Dynamic Menu can be visible at a time.
 - Dynamic Menus are unavailable in deep standby.
 - The integration does not execute Home Assistant actions when OK is pressed;
   automations can react to the event entity instead.

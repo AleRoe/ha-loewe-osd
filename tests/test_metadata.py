@@ -146,14 +146,18 @@ class MetadataTest(unittest.TestCase):
         self.assertNotIn("global_cache", source)
         self.assertNotIn("tcptransport", source)
 
-    def test_automatic_menu_uses_native_entity_selector(self):
-        """Configure the automatic menu with a native multi-entity selector."""
+    def test_osd_menus_use_native_config_subentries(self):
+        """Configure up to two menus with native subentry and entity selectors."""
         config_flow_text = (COMPONENT / "config_flow.py").read_text(encoding="utf-8")
         runtime_text = (COMPONENT / "runtime.py").read_text(encoding="utf-8")
+        init_text = (COMPONENT / "__init__.py").read_text(encoding="utf-8")
         self.assertIn("EntitySelectorConfig(multiple=True)", config_flow_text)
-        self.assertIn("len(menu_entity_ids) > 10", config_flow_text)
+        self.assertIn("ConfigSubentryFlow", config_flow_text)
+        self.assertIn("async_get_supported_subentry_types", config_flow_text)
+        self.assertIn("len(entity_ids) > 10", config_flow_text)
+        self.assertIn("apply_subentries", init_text)
         self.assertIn('notification.kind == "onEntry"', runtime_text)
-        self.assertIn("self._async_open_configured_menu()", runtime_text)
+        self.assertIn("self._async_open_configured_menu(entry_point_id)", runtime_text)
         self.assertIn('notification.kind == "onClose"', runtime_text)
         self.assertIn("IR_RECEIVER_DISABLE_COMMAND", runtime_text)
         self.assertIn("IR_RECEIVER_ENABLE_COMMAND", runtime_text)
@@ -163,6 +167,14 @@ class MetadataTest(unittest.TestCase):
         self.assertIn("async_translate_state(", runtime_text)
         self.assertIn("state.domain", runtime_text)
         self.assertIn("entity_entry.translation_key", runtime_text)
+
+    def test_native_notify_entity_is_available_without_a_menu(self):
+        """Expose simple OSD messages through Home Assistant's notify platform."""
+        const_text = (COMPONENT / "const.py").read_text(encoding="utf-8")
+        notify_text = (COMPONENT / "notify.py").read_text(encoding="utf-8")
+        self.assertIn('"notify"', const_text)
+        self.assertIn("NotifyEntity", notify_text)
+        self.assertIn("await self._runtime.show_message(message)", notify_text)
 
     def test_state_writing_dispatcher_handlers_are_callbacks(self):
         """Prevent dispatcher handlers from running in executor threads."""

@@ -49,12 +49,6 @@ def async_setup_services(hass: HomeAssistant) -> None:
                     )
                 case "close_menu":
                     await runtime.close_menu()
-                case "set_entry_point":
-                    await runtime.set_entry_point(
-                        call.data["entry_id"],
-                        call.data.get("name") or None,
-                        call.data.get("description", ""),
-                    )
         except (OSError, TimeoutError, ProtocolError, ValueError) as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -92,13 +86,6 @@ def async_setup_services(hass: HomeAssistant) -> None:
             }
         ),
         "close_menu": vol.Schema({}),
-        "set_entry_point": vol.Schema(
-            {
-                vol.Required("entry_id"): vol.In([0, 1]),
-                vol.Optional("name"): vol.Any(None, cv.string),
-                vol.Optional("description", default=""): cv.string,
-            }
-        ),
     }
     for action, schema in schemas.items():
         hass.services.async_register(DOMAIN, action, handle, schema=schema)

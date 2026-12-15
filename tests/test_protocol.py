@@ -26,7 +26,6 @@ parse_ir = protocol["parse_ir"]
 parse_notification = protocol["parse_notification"]
 parse_status = protocol["parse_status"]
 quoted = protocol["quoted"]
-single_entry_point = protocol["single_entry_point"]
 
 
 class ProtocolTest(unittest.IsolatedAsyncioTestCase):
@@ -236,19 +235,6 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             entity_menu_row("Outside temperature", "", "8.4"),
             ("Outside temperature", "", "8.4"),
-        )
-
-    def test_single_entry_point_disables_old_slot_before_enabling_new(self):
-        self.assertEqual(
-            single_entry_point(1, True, "Home Assistant", "States", [0, 1]),
-            (
-                "dmenu entry 0 0",
-                'dmenu entry 1 1 "Home Assistant" "States"',
-            ),
-        )
-        self.assertEqual(
-            single_entry_point(1, False, "Home Assistant", "", [0, 1]),
-            ("dmenu entry 0 0", "dmenu entry 1 0"),
         )
 
     def test_parse_status_and_events(self):

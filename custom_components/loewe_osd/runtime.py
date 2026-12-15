@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import (
     Event,
     EventStateChangedData,
@@ -23,21 +23,16 @@ from homeassistant.helpers.translation import async_translate_state
 
 from .const import (
     CONF_ENTRY_POINT_DESCRIPTION,
-    CONF_ENTRY_POINT_ENABLED,
-    CONF_ENTRY_POINT_MANAGED_SLOTS,
     CONF_ENTRY_POINT_NAME,
     CONF_ENTRY_POINT_REMOTE_KEY,
     CONF_ENTRY_POINT_SLOT,
-    CONF_MENU_ENABLED,
     CONF_MENU_ENTITY_IDS,
     CONF_MENU_TITLE,
-    DEFAULT_ENTRY_POINT_NAME,
-    DEFAULT_MENU_TITLE,
     SIGNAL_EVENT,
     SIGNAL_UPDATE,
+    SUBENTRY_TYPE_MENU,
 )
 from .protocol import (
-    IR_KEYS_BY_VALUE,
     IR_RECEIVER_DISABLE_COMMAND,
     IR_RECEIVER_ENABLE_COMMAND,
     LoeweConnection,
@@ -46,6 +41,7 @@ from .protocol import (
     ProtocolError,
     entity_menu_row,
     entry_event_from_ir,
+    entry_point,
     event_parameters,
     list_menu,
     menu_ir_passthrough,
@@ -53,11 +49,40 @@ from .protocol import (
     parse_ir,
     parse_status,
     quoted,
-    single_entry_point,
 )
 from .transport import StreamTransport
 
 _LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class MenuConfig:
+    """One OSD menu stored as a Home Assistant config subentry."""
+
+    slot: int
+    name: str
+    description: str
+    remote_key: str
+    title: str
+    entity_ids: tuple[str, ...]
+
+    @classmethod
+    def from_subentry(cls, subentry: ConfigSubentry) -> MenuConfig:
+        """Create a runtime menu definition from a validated subentry."""
+        data = subentry.data
+        return cls(
+            slot=int(data[CONF_ENTRY_POINT_SLOT]),
+            name=str(data[CONF_ENTRY_POINT_NAME]),
+            description=str(data.get(CONF_ENTRY_POINT_DESCRIPTION, "")),
+            remote_key=str(data.get(CONF_ENTRY_POINT_REMOTE_KEY, "")),
+            title=str(data[CONF_MENU_TITLE]),
+            entity_ids=tuple(str(value) for value in data[CONF_MENU_ENTITY_IDS]),
+        )
+
+    @property
+    def command(self) -> str:
+        """Return the television command defining this Home Automation entry."""
+        return entry_point(self.slot, self.name, self.description)
 
 
 @dataclass(slots=True)
@@ -74,13 +99,10 @@ class LoeweRuntime:
     bound_entity_ids: tuple[str, ...] = field(default=(), init=False)
     _menu_commands: tuple[str, ...] | None = field(default=None, init=False)
     _menu_title: str = field(default="Home Assistant", init=False)
+    _menus: dict[int, MenuConfig] = field(default_factory=dict, init=False)
     _entry_point_commands: tuple[str, ...] = field(default=(), init=False)
-    _entry_point_id: int = field(default=0, init=False)
-    _remote_key: str = field(default="", init=False)
-    _configured_menu_enabled: bool = field(default=False, init=False)
-    _configured_menu_title: str = field(default=DEFAULT_MENU_TITLE, init=False)
-    _configured_menu_entity_ids: tuple[str, ...] = field(default=(), init=False)
-    _configured_menu_active: bool = field(default=False, init=False)
+    _pending_entry_point_commands: tuple[str, ...] = field(default=(), init=False)
+    _active_configured_slot: int | None = field(default=None, init=False)
     _menu_ir_locked: bool = field(default=False, init=False)
     _menu_ir_control_lock: asyncio.Lock = field(
         default_factory=asyncio.Lock, init=False
@@ -90,15 +112,16 @@ class LoeweRuntime:
 
     def __post_init__(self) -> None:
         """Create the transport-independent protocol session."""
-        self._entry_point_commands = _entry_point_commands(self.entry.options)
-        self._entry_point_id = _entry_point_id(self.entry.options)
-        self._remote_key = _remote_key(self.entry.options)
-        self._set_menu_options(self.entry.options)
+        self._menus = _menu_configs(self.entry)
+        self._entry_point_commands = tuple(
+            menu.command for menu in self._menus.values()
+        )
+        self._pending_entry_point_commands = self._entry_point_commands
         self.client = LoeweConnection(
             self.transport.open,
             self._on_notification,
             self._on_connection,
-            ir_notifications=bool(self._remote_key),
+            ir_notifications=self._remote_notifications_required(),
         )
 
     async def start(self) -> None:
@@ -126,7 +149,7 @@ class LoeweRuntime:
     async def show_message(self, message: str) -> None:
         """Show a simple, non-interactive message."""
         self._clear_entity_binding()
-        self._configured_menu_active = False
+        self._active_configured_slot = None
         self._menu_commands = None
         await self._release_menu_ir()
         await self.client.execute(f"msg {quoted(message)}")
@@ -138,7 +161,7 @@ class LoeweRuntime:
     async def show_menu(self, title: str, items: Sequence[Sequence[str]]) -> None:
         """Open and remember a list menu for standby restoration."""
         self._clear_entity_binding()
-        self._configured_menu_active = False
+        self._active_configured_slot = None
         self.selected = 0
         self._menu_title = title
         self._menu_commands = list_menu(title, items)
@@ -149,13 +172,13 @@ class LoeweRuntime:
         title: str,
         entity_ids: Sequence[str],
         *,
-        configured: bool = False,
+        configured_slot: int | None = None,
     ) -> None:
         """Open a three-column menu and keep its entity states synchronized."""
         if self._remove_state_listener is not None:
             self._remove_state_listener()
         self.bound_entity_ids = tuple(entity_ids)
-        self._configured_menu_active = configured
+        self._active_configured_slot = configured_slot
         self.selected = 0
         self._menu_title = title
         self._remove_state_listener = async_track_state_change_event(
@@ -211,7 +234,7 @@ class LoeweRuntime:
     async def show_dialog(self, title: str, message: str, ok_label: str) -> None:
         """Open and remember an interactive message dialog."""
         self._clear_entity_binding()
-        self._configured_menu_active = False
+        self._active_configured_slot = None
         self._menu_commands = message_dialog(title, message, ok_label=ok_label)
         await self._open_dynamic_menu(self._menu_commands)
 
@@ -228,7 +251,7 @@ class LoeweRuntime:
             finally:
                 self._menu_commands = None
                 self._clear_entity_binding()
-                self._configured_menu_active = False
+                self._active_configured_slot = None
             raise
 
     async def _capture_menu_ir(self) -> None:
@@ -240,7 +263,9 @@ class LoeweRuntime:
             try:
                 await self.client.execute(IR_RECEIVER_DISABLE_COMMAND)
             except OSError, TimeoutError, ProtocolError:
-                await self.client.set_ir_notifications(bool(self._remote_key))
+                await self.client.set_ir_notifications(
+                    self._remote_notifications_required()
+                )
                 raise
             self._menu_ir_locked = True
 
@@ -251,7 +276,9 @@ class LoeweRuntime:
                 return
             await self.client.execute(IR_RECEIVER_ENABLE_COMMAND)
             self._menu_ir_locked = False
-            await self.client.set_ir_notifications(bool(self._remote_key))
+            await self.client.set_ir_notifications(
+                self._remote_notifications_required()
+            )
 
     async def _async_release_menu_ir(self) -> None:
         """Restore IR handling and contain callback task failures."""
@@ -271,7 +298,7 @@ class LoeweRuntime:
         """Close and undefine the current dynamic menu."""
         self._menu_commands = None
         self._clear_entity_binding()
-        self._configured_menu_active = False
+        self._active_configured_slot = None
         try:
             await self.client.execute("dmenu status close", "dmenu undefine")
         finally:
@@ -284,100 +311,63 @@ class LoeweRuntime:
             self._remove_state_listener()
             self._remove_state_listener = None
 
-    async def set_entry_point(
-        self, entry_id: int, name: str | None, description: str = ""
-    ) -> None:
-        """Persist and apply the integration's single desired entry point."""
-        managed_slots = _managed_slots(self.entry.options)
-        managed_slots.add(entry_id)
-        options = {
-            **self.entry.options,
-            CONF_ENTRY_POINT_ENABLED: name is not None,
-            CONF_ENTRY_POINT_SLOT: entry_id,
-            CONF_ENTRY_POINT_NAME: name
-            or self.entry.options.get(CONF_ENTRY_POINT_NAME, DEFAULT_ENTRY_POINT_NAME),
-            CONF_ENTRY_POINT_DESCRIPTION: description,
-            CONF_ENTRY_POINT_MANAGED_SLOTS: sorted(managed_slots),
-        }
-        await self.apply_entry_point_options(options, retain_on_error=False)
-        self.hass.config_entries.async_update_entry(self.entry, options=options)
+    def _remote_notifications_required(self) -> bool:
+        """Return whether any configured shortcut needs IR notifications."""
+        return self._menu_ir_locked or any(
+            menu.remote_key for menu in self._menus.values()
+        )
 
-    async def apply_options(self, options: Mapping[str, object]) -> None:
-        """Apply all persisted options to the active runtime."""
-        menu_was_active = self._configured_menu_active
-        self._set_menu_options(options)
-        await self.apply_entry_point_options(options)
-        if not menu_was_active:
+    async def apply_subentries(self) -> None:
+        """Apply menu subentry changes without reloading the serial session."""
+        previous_menus = self._menus
+        menus = _menu_configs(self.entry)
+        commands: list[str] = []
+        for slot in previous_menus.keys() - menus.keys():
+            commands.append(entry_point(slot, None))
+        for slot, menu in menus.items():
+            if previous_menus.get(slot) != menu:
+                commands.append(menu.command)
+
+        active_slot = self._active_configured_slot
+        self._menus = menus
+        self._entry_point_commands = tuple(menu.command for menu in menus.values())
+        self._pending_entry_point_commands = (
+            *self._pending_entry_point_commands,
+            *commands,
+        )
+        await self.client.set_ir_notifications(self._remote_notifications_required())
+
+        if (
+            commands
+            and self.connected
+            and self.status is not None
+            and self.status.osd_available
+        ):
+            await self.client.execute(*commands)
+            self._pending_entry_point_commands = ()
+
+        if active_slot is None:
             return
-        if self._configured_menu_enabled and self._configured_menu_entity_ids:
-            await self._open_configured_menu()
-        else:
+        if active_slot not in menus:
             await self.close_menu()
+        elif previous_menus.get(active_slot) != menus[active_slot]:
+            await self._open_configured_menu(active_slot)
 
-    def _set_menu_options(self, options: Mapping[str, object]) -> None:
-        """Cache the configured automatic menu definition."""
-        self._configured_menu_enabled = bool(options.get(CONF_MENU_ENABLED, False))
-        self._configured_menu_title = str(
-            options.get(CONF_MENU_TITLE, DEFAULT_MENU_TITLE)
-        )
-        values = options.get(CONF_MENU_ENTITY_IDS, [])
-        self._configured_menu_entity_ids = (
-            tuple(str(value) for value in values[:10])
-            if isinstance(values, (list, tuple))
-            else ()
-        )
-
-    async def _open_configured_menu(self) -> None:
-        """Open the configured entity menu after its entry event."""
+    async def _open_configured_menu(self, slot: int) -> None:
+        """Open the configured entity menu for one television entry point."""
+        menu = self._menus[slot]
         await self.show_entity_menu(
-            self._configured_menu_title,
-            self._configured_menu_entity_ids,
-            configured=True,
+            menu.title,
+            menu.entity_ids,
+            configured_slot=slot,
         )
 
-    async def _async_open_configured_menu(self) -> None:
+    async def _async_open_configured_menu(self, slot: int) -> None:
         """Open the configured menu and contain callback task failures."""
         try:
-            await self._open_configured_menu()
+            await self._open_configured_menu(slot)
         except (OSError, TimeoutError, ProtocolError, ValueError) as err:
             _LOGGER.warning("Could not open configured Loewe OSD menu: %s", err)
-
-    async def apply_entry_point_options(
-        self,
-        options: Mapping[str, object],
-        *,
-        retain_on_error: bool = True,
-    ) -> None:
-        """Apply persisted options now, or defer them until OSD is available."""
-        commands = _entry_point_commands(options)
-        entry_point_id = _entry_point_id(options)
-        remote_key = _remote_key(options)
-        commands_changed = commands != self._entry_point_commands
-        remote_key_changed = remote_key != self._remote_key
-        if not commands_changed and not remote_key_changed:
-            return
-        previous_commands = self._entry_point_commands
-        previous_entry_point_id = self._entry_point_id
-        previous_remote_key = self._remote_key
-        self._entry_point_commands = commands
-        self._entry_point_id = entry_point_id
-        self._remote_key = remote_key
-        try:
-            if remote_key_changed:
-                await self.client.set_ir_notifications(bool(remote_key))
-            if (
-                commands_changed
-                and self.connected
-                and self.status is not None
-                and self.status.osd_available
-            ):
-                await self.client.execute(*commands)
-        except OSError, TimeoutError, ProtocolError:
-            if not retain_on_error:
-                self._entry_point_commands = previous_commands
-                self._entry_point_id = previous_entry_point_id
-                self._remote_key = previous_remote_key
-            raise
 
     @callback
     def _on_entity_state(self, _event: Event[EventStateChangedData]) -> None:
@@ -418,9 +408,13 @@ class LoeweRuntime:
                         "Forward Loewe OSD key",
                     )
                 return
-            entry_notification = entry_event_from_ir(
-                notification, self._remote_key, self._entry_point_id
-            )
+            entry_notification = None
+            for menu in self._menus.values():
+                entry_notification = entry_event_from_ir(
+                    notification, menu.remote_key, menu.slot
+                )
+                if entry_notification is not None:
+                    break
             if entry_notification is None:
                 return
             notification = entry_notification
@@ -453,20 +447,16 @@ class LoeweRuntime:
         elif notification.kind == "onClose":
             self._menu_commands = None
             self._clear_entity_binding()
-            self._configured_menu_active = False
+            self._active_configured_slot = None
             self.hass.async_create_task(
                 self._async_release_menu_ir(),
                 "Restore Loewe remote control",
             )
 
-        if (
-            notification.kind == "onEntry"
-            and self._configured_menu_enabled
-            and self._configured_menu_entity_ids
-            and parameters.get("entry_point_id") == self._entry_point_id
-        ):
+        entry_point_id = parameters.get("entry_point_id")
+        if notification.kind == "onEntry" and entry_point_id in self._menus:
             self.hass.async_create_task(
-                self._async_open_configured_menu(),
+                self._async_open_configured_menu(entry_point_id),
                 "Open configured Loewe OSD menu",
             )
 
@@ -498,8 +488,13 @@ class LoeweRuntime:
         try:
             await self.client.execute(IR_RECEIVER_ENABLE_COMMAND)
             self._menu_ir_locked = False
-            if self._entry_point_commands:
-                await self.client.execute(*self._entry_point_commands)
+            entry_point_commands = (
+                *self._pending_entry_point_commands,
+                *self._entry_point_commands,
+            )
+            if entry_point_commands:
+                await self.client.execute(*entry_point_commands)
+                self._pending_entry_point_commands = ()
             if self.bound_entity_ids:
                 await self._refresh_entity_menu(open_menu=True)
             elif self._menu_commands is not None:
@@ -508,44 +503,10 @@ class LoeweRuntime:
             _LOGGER.debug("Loewe OSD restoration deferred: %s", err)
 
 
-def _managed_slots(options: Mapping[str, object]) -> set[int]:
-    """Return only valid entry-point slots previously managed by this integration."""
-    values = options.get(CONF_ENTRY_POINT_MANAGED_SLOTS, [])
-    if not isinstance(values, (list, tuple, set)):
-        return set()
-    return {int(value) for value in values if str(value) in {"0", "1"}}
-
-
-def _entry_point_commands(options: Mapping[str, object]) -> tuple[str, ...]:
-    """Build commands for exactly one configured entry point."""
-    if CONF_ENTRY_POINT_SLOT not in options:
-        return ()
-    slot = int(options[CONF_ENTRY_POINT_SLOT])
-    if slot not in (0, 1):
-        return ()
-    managed_slots = _managed_slots(options)
-    managed_slots.add(slot)
-    return single_entry_point(
-        slot,
-        bool(options.get(CONF_ENTRY_POINT_ENABLED, False)),
-        str(options.get(CONF_ENTRY_POINT_NAME, DEFAULT_ENTRY_POINT_NAME)),
-        str(options.get(CONF_ENTRY_POINT_DESCRIPTION, "")),
-        sorted(managed_slots),
+def _menu_configs(entry: ConfigEntry) -> dict[int, MenuConfig]:
+    """Return menu subentries keyed by their television slot."""
+    menus = (
+        MenuConfig.from_subentry(subentry)
+        for subentry in entry.get_subentries_of_type(SUBENTRY_TYPE_MENU)
     )
-
-
-def _entry_point_id(options: Mapping[str, object]) -> int:
-    """Return a valid configured entry-point ID."""
-    try:
-        entry_point_id = int(options.get(CONF_ENTRY_POINT_SLOT, 0))
-    except TypeError, ValueError:
-        return 0
-    return entry_point_id if entry_point_id in (0, 1) else 0
-
-
-def _remote_key(options: Mapping[str, object]) -> str:
-    """Return the active remote shortcut, or empty when the entry is disabled."""
-    if not bool(options.get(CONF_ENTRY_POINT_ENABLED, False)):
-        return ""
-    value = str(options.get(CONF_ENTRY_POINT_REMOTE_KEY, ""))
-    return value if value in IR_KEYS_BY_VALUE else ""
+    return {menu.slot: menu for menu in sorted(menus, key=lambda menu: menu.slot)}

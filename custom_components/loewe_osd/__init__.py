@@ -22,14 +22,14 @@ _LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
-async def _async_options_updated(_hass: HomeAssistant, entry: LoeweConfigEntry) -> None:
-    """Apply option changes without reloading the serial session."""
+async def _async_entry_updated(_hass: HomeAssistant, entry: LoeweConfigEntry) -> None:
+    """Apply menu subentry changes without reloading the serial session."""
     try:
-        await entry.runtime_data.apply_options(entry.options)
-    except (OSError, TimeoutError, ProtocolError) as err:
+        await entry.runtime_data.apply_subentries()
+    except (OSError, TimeoutError, ProtocolError, ValueError) as err:
         # Persisted desired commands remain in runtime state and are retried
         # after the next status transition or reconnect.
-        _LOGGER.warning("Could not apply Loewe OSD options: %s", err)
+        _LOGGER.warning("Could not apply Loewe OSD menu configuration: %s", err)
 
 
 async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
@@ -50,7 +50,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LoeweConfigEntry) -> Non
             translation_key="cannot_connect",
         ) from err
     entry.runtime_data = runtime
-    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+    entry.async_on_unload(entry.add_update_listener(_async_entry_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
 
