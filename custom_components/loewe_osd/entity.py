@@ -23,8 +23,8 @@ class LoeweEntity(Entity):
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
             manufacturer="Loewe",
-            model="SL420",
-            name=entry.title,
+            model="Control Interface",
+            name="Loewe TV",
         )
 
     async def async_added_to_hass(self) -> None:

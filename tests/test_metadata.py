@@ -59,6 +59,14 @@ class MetadataTest(unittest.TestCase):
                 if color_type == 3:
                     self.assertIn(b"tRNS", data, "indexed PNG must be transparent")
 
+    def test_device_metadata_uses_compatible_interface_name(self):
+        """Avoid presenting the tested chassis as a detected model."""
+        entity_text = (COMPONENT / "entity.py").read_text(encoding="utf-8")
+        self.assertIn('manufacturer="Loewe"', entity_text)
+        self.assertIn('model="Control Interface"', entity_text)
+        self.assertIn('name="Loewe TV"', entity_text)
+        self.assertNotIn('model="SL420"', entity_text)
+
     def test_every_action_has_translation_and_icon(self):
         services_text = (COMPONENT / "services.yaml").read_text(encoding="utf-8")
         actions = set(re.findall(r"^([a-z][a-z0-9_]*):", services_text, re.MULTILINE))
@@ -89,7 +97,7 @@ class MetadataTest(unittest.TestCase):
             and isinstance(node.func, ast.Name)
             and node.func.id == "SelectSelectorConfig"
         ]
-        self.assertEqual(len(selector_configs), 4)
+        self.assertEqual(len(selector_configs), 5)
         for config in selector_configs:
             mode = next(
                 keyword.value for keyword in config.keywords if keyword.arg == "mode"
@@ -99,11 +107,15 @@ class MetadataTest(unittest.TestCase):
 
         self.assertIn('"label": key.name', config_flow_text)
         self.assertIn("if key.subsystem == 0", config_flow_text)
+        self.assertIn('{"value": "N", "label": "None (N)"}', config_flow_text)
+        self.assertIn('{"value": "E", "label": "Even (E)"}', config_flow_text)
+        self.assertIn('{"value": "O", "label": "Odd (O)"}', config_flow_text)
 
     def test_local_serial_uses_available_connection_selector(self):
         """Offer and accept only serial connections currently known to HA."""
         config_flow_text = (COMPONENT / "config_flow.py").read_text(encoding="utf-8")
-        self.assertIn("SerialPortSelector()", config_flow_text)
+        self.assertNotIn("SerialPortSelector", config_flow_text)
+        self.assertIn("schema = _serial_schema(schema_devices)", config_flow_text)
         self.assertIn("await async_scan_serial_ports(self.hass)", config_flow_text)
         self.assertIn(
             "return await self.async_step_serial(user_input)", config_flow_text

@@ -1,15 +1,19 @@
-# Loewe OSD for Home Assistant
+# Loewe TV OSD Menu for Home Assistant
 
 `loewe_osd` is a fully local, asynchronous Home Assistant custom integration
-for the Loewe Control Interface V4 dynamic-menu protocol. The initial hardware
-target is the Loewe SL420 chassis. The implementation follows the
+that adds interactive on-screen display (OSD) menus to compatible Loewe
+televisions through the Control Interface V4 serial protocol. It can show
+messages and menus, expose live television status, and turn Home Assistant
+entities into a television menu. The initial tested hardware target is the
+Loewe SL420 chassis. The implementation follows the
 [Loewe Control Interface Specification V4.1.1](https://cdn.loewe.tv/manuals/de/plus/Control%20Interface/control_interface_specification_SL3xx-SL4xx_V4.1.1.pdf),
 especially chapter 8.4.17.
 
 ## Current functionality
 
-- Local and USB serial connections through `serialx`, including Raspberry Pi
-  UARTs such as `/dev/ttyAMA10`.
+- Any serial connection currently exposed by Home Assistant and supported by
+  `serialx`, including local UARTs such as `/dev/ttyAMA10` and USB serial
+  adapters.
 - A configurable Loewe Home Automation entry point in slot 0 or 1. The
   integration manages only one enabled slot at a time.
 - An optional remote-control shortcut that opens the configured menu.
@@ -29,22 +33,36 @@ matching the branding used by the `loewe` custom integration. LOEWE is a
 trademark of its respective owner; its use here identifies the supported
 product and does not imply endorsement.
 
-## Requirements
+## Prerequisites
 
-- Home Assistant 2026.12.1 or later, as declared in `hacs.json`.
-- A Loewe television with the Control Interface enabled. Development currently
-  targets the SL420 chassis.
-- A bidirectional serial connection with TX, RX, and GND wired correctly.
+1. Run Home Assistant 2026.12.1 or later, as declared in `hacs.json`.
+2. Enable the Control Interface on a compatible Loewe television. Development
+   and testing currently target the SL420 chassis.
+3. Connect the television to Home Assistant with a bidirectional serial
+   connection. Wire TX to RX, RX to TX, and connect GND.
+4. Confirm that the connection appears under **Settings > Connectivity >
+   Serial** before starting setup.
 
 The Loewe defaults are 9600 baud, 8 data bits, no parity, and one stop bit.
 
+<!-- ha-marketplace:exclude-start -->
 ## Installation
 
-1. Add this repository to HACS as a custom integration repository.
-2. Install **Loewe OSD**.
-3. Restart Home Assistant.
-4. Open **Settings > Devices & services > Add integration > Loewe OSD**.
-5. Select an available serial connection and enter its serial settings.
+[![Open your Home Assistant instance and add this repository to the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?repository_url=https%3A%2F%2Fgithub.com%2FAleRoe%2Fha-loewe-osd&category=integration)
+
+1. Open **Settings > Marketplace**.
+2. Select **Add from link** from the menu in the upper-right corner.
+3. Enter `https://github.com/AleRoe/ha-loewe-osd` as the GitHub link and select
+   **Add**. Connect a GitHub account when Home Assistant asks you to do so.
+4. Open **Loewe TV OSD Menu** in the Marketplace and select **Install**.
+5. When Home Assistant opens the integration setup, select an available serial
+   connection and enter its serial settings. If setup does not open
+   automatically, go to **Settings > Devices & services > Add integration** and
+   select **Loewe TV OSD Menu**.
+
+A first installation with this config flow loads without a restart. Home
+Assistant may request a restart after an update to an already loaded version.
+<!-- ha-marketplace:exclude-end -->
 
 Only one Loewe OSD config entry is supported. To change the connection, remove
 the config entry and add it again.
@@ -59,6 +77,21 @@ device paths are not accepted. The connection must be visible inside the Home
 Assistant Core container; stable `/dev/serial/by-id/...` paths are preferable
 for USB adapters when available.
 
+The manifest declares Home Assistant's `usb` integration as a dependency
+because that integration owns the shared serial-port inventory and serial-port
+scanning API that populate this dropdown. This is a software dependency and
+does not restrict Loewe OSD to USB hardware: local UARTs and other serial
+connections in the inventory are valid.
+
+Setup asks for these values:
+
+| Field | Description |
+| --- | --- |
+| Serial connection | A currently available connection from Home Assistant's serial inventory. |
+| Baud rate | The baud rate configured for the television's Control Interface. |
+| Parity | No parity (`N`), even parity (`E`), or odd parity (`O`), as configured for the television's Control Interface. |
+| Stop bits | The number of stop bits configured for the television's Control Interface. |
+
 ### Connection validation
 
 The config flow opens the endpoint, synchronizes with the Loewe prompt, sends a
@@ -68,6 +101,11 @@ session. It does not open an OSD menu or change power, program, or volume.
 If the endpoint opens but no valid Loewe status is returned, check the serial
 parameters, TX/RX direction, common ground, and the television's Control
 Interface setting.
+
+If the selected connection is disconnected, the entities become unavailable
+and the integration retries with exponential backoff. Reconnecting the same
+stable serial identifier restores the session automatically. To use a
+different serial connection, remove the config entry and set it up again.
 
 ## Entry point and automatic menu
 
@@ -198,6 +236,14 @@ The OSD event entity supports these event types:
 The original protocol arguments remain available in `values`. Raw remote
 keypresses are not published as general Home Assistant events.
 
+## Automation triggers and conditions
+
+The integration does not provide custom automation trigger or condition
+platforms. Use the **OSD event** entity with Home Assistant's standard entity
+triggers and conditions to react to `onOpen`, `onClose`, `onKey`, `onSelect`,
+and `onEntry`. The event data described above is available from the event
+entity when the automation runs.
+
 ## Reconnection and standby recovery
 
 The protocol client reconnects with exponential backoff. On each connection it
@@ -231,12 +277,20 @@ handling is defensively re-enabled before restoration.
 - Area assignment changes become visible when the menu is reopened or a bound
   entity state changes.
 
-## Removal
+## Removing the integration
 
-Remove the config entry under **Settings > Devices & services > Loewe OSD**,
-then remove the repository through HACS. Unloading closes the connection,
-removes the entities, stops state listeners, and attempts to restore normal IR
-handling.
+1. Go to **Settings > Devices & services** and open **Loewe TV OSD Menu**.
+2. Open the integration entry's menu and select **Delete**.
+3. Go to **Settings > Marketplace**, open **Loewe TV OSD Menu**, and select
+   **Uninstall**.
+4. To remove the custom repository from the Marketplace list as well, select
+   **Add from link** and remove `AleRoe/ha-loewe-osd` under **Added from
+   links**.
+
+Deleting the config entry unloads the integration, closes the serial
+connection, removes its entities and state listeners, and attempts to restore
+normal television IR handling. It does not modify Home Assistant entities that
+were displayed in OSD menus.
 
 ## Development and architecture
 
@@ -256,11 +310,12 @@ and pull request, and can be started manually from the Actions tab. It installs
 the pinned `pytest-homeassistant` environment, runs Ruff and all tests, and
 enforces 100% line coverage for `config_flow.py`.
 
-Native Windows cannot run the Home Assistant fixture suite because Core imports
-Unix-only modules such as `fcntl`. The implication is that config-flow and
-Home Assistant lifecycle results are authoritative on GitHub rather than the
-local Windows quick checks. GitHub also runs HACS Marketplace validation and
-Home Assistant's `hassfest` checks.
+The current native Windows Python environment cannot run the complete Home
+Assistant fixture suite because one of Home Assistant's compiled test
+dependencies fails while pytest loads its plugins. The implication is that
+config-flow and Home Assistant lifecycle results are authoritative on GitHub
+rather than the local Windows quick checks. GitHub also runs Marketplace/HACS
+validation and Home Assistant's `hassfest` checks.
 
 See [Architecture and verification notes](docs/architecture.md) for the module
 boundaries, protocol state machine, safety behavior, and verified environment.

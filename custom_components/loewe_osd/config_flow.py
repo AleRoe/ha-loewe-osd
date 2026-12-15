@@ -18,7 +18,6 @@ from homeassistant.helpers.selector import (
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
-    SerialPortSelector,
 )
 
 from .const import (
@@ -54,7 +53,11 @@ SERIAL_SETTINGS = {
     ),
     vol.Required(CONF_PARITY, default=DEFAULT_PARITY): SelectSelector(
         SelectSelectorConfig(
-            options=["N", "E", "O"],
+            options=[
+                {"value": "N", "label": "None (N)"},
+                {"value": "E", "label": "Even (E)"},
+                {"value": "O", "label": "Odd (O)"},
+            ],
             mode=SelectSelectorMode.DROPDOWN,
         )
     ),
@@ -65,6 +68,24 @@ SERIAL_SETTINGS = {
         )
     ),
 }
+
+
+def _serial_schema(available_devices: set[str]) -> vol.Schema:
+    """Build a dropdown containing only currently available serial devices."""
+    return vol.Schema(
+        {
+            vol.Required(CONF_DEVICE): SelectSelector(
+                SelectSelectorConfig(
+                    options=[
+                        {"value": device, "label": device}
+                        for device in sorted(available_devices)
+                    ],
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            ),
+            **SERIAL_SETTINGS,
+        }
+    )
 
 
 class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -88,31 +109,43 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Configure a connection from Home Assistant's serial inventory."""
-        schema = vol.Schema(
-            {
-                vol.Required(CONF_DEVICE): SerialPortSelector(),
-                **SERIAL_SETTINGS,
+        errors: dict[str, str] = {}
+        previous_devices = getattr(self, "_available_devices", set())
+        try:
+            available_devices = {
+                port.device for port in await async_scan_serial_ports(self.hass)
             }
-        )
-        if user_input is not None:
-            try:
-                available_devices = {
-                    port.device for port in await async_scan_serial_ports(self.hass)
-                }
-            except OSError as err:
-                _LOGGER.warning("Could not list available serial connections: %s", err)
-                return self.async_show_form(
-                    step_id=TRANSPORT_SERIAL,
-                    data_schema=schema,
-                    errors={"base": "serial_connections_unavailable"},
-                )
-            if user_input[CONF_DEVICE] not in available_devices:
-                return self.async_show_form(
-                    step_id=TRANSPORT_SERIAL,
-                    data_schema=schema,
-                    errors={CONF_DEVICE: "serial_connection_unavailable"},
-                )
-        return await self._async_validate_step(user_input, schema, "Local serial")
+        except OSError as err:
+            available_devices = set()
+            errors["base"] = "serial_connections_unavailable"
+            _LOGGER.warning("Could not list available serial connections: %s", err)
+
+        if available_devices:
+            self._available_devices = available_devices
+        schema_devices = available_devices or previous_devices
+        schema = _serial_schema(schema_devices)
+        if user_input is None:
+            if not errors and not available_devices:
+                errors["base"] = "serial_connections_not_found"
+            return self.async_show_form(
+                step_id=TRANSPORT_SERIAL,
+                data_schema=schema,
+                errors=errors,
+            )
+
+        if errors:
+            return self.async_show_form(
+                step_id=TRANSPORT_SERIAL,
+                data_schema=schema,
+                errors=errors,
+            )
+        if user_input[CONF_DEVICE] not in available_devices:
+            return self.async_show_form(
+                step_id=TRANSPORT_SERIAL,
+                data_schema=schema,
+                errors={CONF_DEVICE: "serial_connection_unavailable"},
+            )
+        return await self._async_validate_step(user_input, schema, "Loewe TV")
 
     async def _async_validate_step(
         self,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import errno
-import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
@@ -11,6 +10,7 @@ import pytest
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.selector import SelectSelector
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.loewe_osd.const import (
@@ -87,17 +87,17 @@ async def mocked_user_flow(
     hass: HomeAssistant,
 ) -> tuple[dict, AsyncMock, AsyncMock, AsyncMock]:
     """Start a flow through HA's loader, then mock its physical connection."""
-    result = await _start_user_flow(hass)
-    config_flow_module = sys.modules["custom_components.loewe_osd.config_flow"]
     with (
-        patch.object(
-            config_flow_module,
-            "async_scan_serial_ports",
+        patch(
+            "custom_components.loewe_osd.config_flow.async_scan_serial_ports",
             new_callable=AsyncMock,
             return_value=[SimpleNamespace(device=DEVICE)],
         ) as mock_scan,
-        patch.object(config_flow_module, "LoeweConnection") as connection_class,
+        patch(
+            "custom_components.loewe_osd.config_flow.LoeweConnection"
+        ) as connection_class,
     ):
+        result = await _start_user_flow(hass)
         connection = connection_class.return_value
         connection.start = AsyncMock()
         connection.close = AsyncMock()
@@ -114,12 +114,45 @@ async def test_user_flow_success(
     )
 
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == "Local serial"
+    assert result["title"] == "Loewe TV"
     assert result["data"] == SERIAL_DATA
     assert result["result"].unique_id is None
-    mock_serial_inventory.assert_awaited_once()
+    assert mock_serial_inventory.await_count == 2
     mock_start.assert_awaited_once()
     mock_close.assert_awaited_once()
+
+
+async def test_serial_form_only_lists_available_connections(
+    hass: HomeAssistant,
+    mocked_user_flow: tuple[dict, AsyncMock, AsyncMock, AsyncMock],
+) -> None:
+    """Test that the serial field cannot accept a manually entered value."""
+    result, _mock_scan, _mock_start, _mock_close = mocked_user_flow
+    device_field = next(
+        field for field in result["data_schema"].schema if field.schema == CONF_DEVICE
+    )
+    device_selector = result["data_schema"].schema[device_field]
+
+    assert isinstance(device_selector, SelectSelector)
+    assert device_selector.config["options"] == [{"value": DEVICE, "label": DEVICE}]
+    assert device_selector.config["custom_value"] is False
+
+
+async def test_no_serial_connections_available(hass: HomeAssistant) -> None:
+    """Test the empty inventory form cannot accept a connection."""
+    with patch(
+        "custom_components.loewe_osd.config_flow.async_scan_serial_ports",
+        new_callable=AsyncMock,
+        return_value=[],
+    ):
+        result = await _start_user_flow(hass)
+
+    assert result["errors"] == {"base": "serial_connections_not_found"}
+    device_field = next(
+        field for field in result["data_schema"].schema if field.schema == CONF_DEVICE
+    )
+    device_selector = result["data_schema"].schema[device_field]
+    assert device_selector.config["options"] == []
 
 
 async def test_duplicate_entry_aborts(hass: HomeAssistant) -> None:
@@ -217,7 +250,7 @@ def _add_entry(hass: HomeAssistant) -> MockConfigEntry:
     """Add the configured serial entry used by options-flow tests."""
     entry = MockConfigEntry(
         domain=DOMAIN,
-        title="Local serial",
+        title="Loewe TV",
         data=SERIAL_DATA,
         options={CONF_ENTRY_POINT_MANAGED_SLOTS: [1, 2]},
     )

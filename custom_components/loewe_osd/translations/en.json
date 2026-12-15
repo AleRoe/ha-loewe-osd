@@ -20,6 +20,7 @@
     "error": {
       "cannot_connect": "The endpoint opened, but no Loewe status response was received. Check the serial settings, TX/RX/GND wiring, and the TV's Control Interface setting.",
       "serial_connection_unavailable": "The selected serial connection is no longer available. Select a connection currently shown under Settings > Connectivity > Serial.",
+      "serial_connections_not_found": "No serial connections are currently available. Connect one under Settings > Connectivity > Serial, then start setup again.",
       "serial_connections_unavailable": "Home Assistant could not load the available serial connections. Check Settings > Connectivity > Serial and try again.",
       "serial_port_not_found": "The serial connection was not found. Check Settings > Connectivity > Serial and select a connection shown there.",
       "serial_port_permission_denied": "Home Assistant does not have permission to open this serial port. Check that the device is exposed to Home Assistant OS.",
