@@ -96,8 +96,9 @@ Setup asks for these values:
 ### Connection validation
 
 The config flow opens the endpoint, synchronizes with the Loewe prompt, sends a
-read-only `status` query, and enables status notifications for that temporary
-session. It does not open an OSD menu or change power, program, or volume.
+read-only `status` query, and closes the temporary session. It does not wait for
+the runtime notification subscription, open an OSD menu, or change power,
+program, or volume.
 
 If the endpoint opens but no valid Loewe status is returned, check the serial
 parameters, TX/RX direction, common ground, and the television's Control

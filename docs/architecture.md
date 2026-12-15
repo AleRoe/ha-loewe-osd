@@ -55,12 +55,12 @@ The config flow creates a temporary `LoeweConnection` and performs this probe:
 1. Open the selected endpoint.
 2. Send Return and wait for an initial `>` prompt.
 3. Send `status` and require a four-field Loewe status response.
-4. Send `notify 1 status` for the temporary session.
-5. Close the temporary session and create the config entry only on success.
+4. Close the temporary session and create the config entry only on success.
 
 The probe does not open an OSD menu or change power, program, or volume. It does
-transmit the prompt synchronization, status query, and temporary notification
-subscription required to verify a genuine Loewe endpoint.
+transmit only the prompt synchronization and status query required to verify a
+genuine Loewe endpoint. Skipping the runtime notification subscription avoids
+waiting for the television's slower standby wake-up path during configuration.
 
 Local serial errors are mapped to separate not-found, permission-denied, and
 busy messages. Other protocol failures use `cannot_connect`.
@@ -90,11 +90,13 @@ methods.
 ### Serial
 
 `SerialTransport` uses `serialx` 1.15.1 for local and USB endpoints. It maps
-configured parity and stop bits to `serialx` enums. Setup uses Home Assistant's
-serial-port selector and rejects a submitted path unless it is present in the
-current USB integration serial inventory, which is also displayed under
-**Settings > Connectivity > Serial**. It does not accept arbitrary device paths
-or network endpoints.
+configured parity and stop bits to `serialx` enums. Setup uses a snapshot of
+Home Assistant's serial inventory, which is also displayed under **Settings >
+Connectivity > Serial**, and accepts only a connection offered by that form.
+The snapshot is reused on submission instead of performing a second potentially
+slow inventory scan; opening the connection still detects a device that was
+removed in the meantime. It does not accept arbitrary device paths or network
+endpoints.
 
 ## Protocol session
 

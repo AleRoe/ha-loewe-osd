@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import errno
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.config_entries import SOURCE_USER
@@ -88,7 +88,7 @@ async def _start_user_flow(hass: HomeAssistant) -> dict:
 @pytest.fixture
 async def mocked_user_flow(
     hass: HomeAssistant,
-) -> tuple[dict, AsyncMock, AsyncMock, AsyncMock]:
+) -> tuple[dict, AsyncMock, MagicMock, AsyncMock, AsyncMock]:
     """Start a flow through HA's loader, then mock its physical connection."""
     with (
         patch(
@@ -104,14 +104,17 @@ async def mocked_user_flow(
         connection = connection_class.return_value
         connection.start = AsyncMock()
         connection.close = AsyncMock()
-        yield result, mock_scan, connection.start, connection.close
+        yield result, mock_scan, connection_class, connection.start, connection.close
 
 
 async def test_user_flow_success(
-    hass: HomeAssistant, mocked_user_flow: tuple[dict, AsyncMock, AsyncMock, AsyncMock]
+    hass: HomeAssistant,
+    mocked_user_flow: tuple[dict, AsyncMock, MagicMock, AsyncMock, AsyncMock],
 ) -> None:
     """Test successful serial setup."""
-    result, mock_serial_inventory, mock_start, mock_close = mocked_user_flow
+    result, mock_serial_inventory, connection_class, mock_start, mock_close = (
+        mocked_user_flow
+    )
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], SERIAL_INPUT
     )
@@ -120,17 +123,18 @@ async def test_user_flow_success(
     assert result["title"] == "Loewe TV"
     assert result["data"] == SERIAL_DATA
     assert result["result"].unique_id is None
-    assert mock_serial_inventory.await_count == 2
+    mock_serial_inventory.assert_awaited_once()
+    connection_class.assert_called_once_with(ANY, ANY, subscribe_notifications=False)
     mock_start.assert_awaited_once()
     mock_close.assert_awaited_once()
 
 
 async def test_serial_form_only_lists_available_connections(
     hass: HomeAssistant,
-    mocked_user_flow: tuple[dict, AsyncMock, AsyncMock, AsyncMock],
+    mocked_user_flow: tuple[dict, AsyncMock, MagicMock, AsyncMock, AsyncMock],
 ) -> None:
     """Test that the serial field cannot accept a manually entered value."""
-    result, _mock_scan, _mock_start, _mock_close = mocked_user_flow
+    result, _mock_scan, _connection_class, _mock_start, _mock_close = mocked_user_flow
     device_field = next(
         field for field in result["data_schema"].schema if field.schema == CONF_DEVICE
     )
@@ -207,6 +211,12 @@ async def test_no_serial_connections_available(hass: HomeAssistant) -> None:
     device_selector = result["data_schema"].schema[device_field]
     assert device_selector.config["options"] == []
 
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], SERIAL_INPUT
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {CONF_DEVICE: "serial_connection_unavailable"}
+
 
 async def test_duplicate_entry_aborts(hass: HomeAssistant) -> None:
     """Test that the single supported entry cannot be duplicated."""
@@ -222,48 +232,45 @@ async def test_duplicate_entry_aborts(hass: HomeAssistant) -> None:
 
 async def test_serial_inventory_error_recovers(
     hass: HomeAssistant,
-    mocked_user_flow: tuple[dict, AsyncMock, AsyncMock, AsyncMock],
 ) -> None:
     """Test recovery when Home Assistant cannot initially list connections."""
-    result, mock_serial_inventory, _mock_start, _mock_close = mocked_user_flow
-    mock_serial_inventory.side_effect = [
-        OSError("inventory unavailable"),
-        [SERIAL_PORT],
-    ]
+    with (
+        patch(
+            "custom_components.loewe_osd.config_flow.async_scan_serial_ports",
+            new_callable=AsyncMock,
+            side_effect=[OSError("inventory unavailable"), [SERIAL_PORT]],
+        ) as mock_serial_inventory,
+        patch(
+            "custom_components.loewe_osd.config_flow.LoeweConnection"
+        ) as connection_class,
+    ):
+        connection_class.return_value.start = AsyncMock()
+        connection_class.return_value.close = AsyncMock()
+        result = await _start_user_flow(hass)
+        assert result["errors"] == {"base": "serial_connections_unavailable"}
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], SERIAL_INPUT
-    )
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {"base": "serial_connections_unavailable"}
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], SERIAL_INPUT
+        )
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], SERIAL_INPUT
-    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_serial_inventory.await_count == 2
 
 
-async def test_disappeared_serial_connection_recovers(
+async def test_serial_submission_reuses_scanned_inventory(
     hass: HomeAssistant,
-    mocked_user_flow: tuple[dict, AsyncMock, AsyncMock, AsyncMock],
+    mocked_user_flow: tuple[dict, AsyncMock, MagicMock, AsyncMock, AsyncMock],
 ) -> None:
-    """Test recovery when the selected connection temporarily disappears."""
-    result, mock_serial_inventory, _mock_start, _mock_close = mocked_user_flow
-    mock_serial_inventory.side_effect = [
-        [],
-        [SERIAL_PORT],
-    ]
-
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], SERIAL_INPUT
+    """Avoid repeating a potentially slow serial inventory scan on submit."""
+    result, mock_serial_inventory, _connection_class, _mock_start, _mock_close = (
+        mocked_user_flow
     )
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {CONF_DEVICE: "serial_connection_unavailable"}
 
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], SERIAL_INPUT
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    mock_serial_inventory.assert_awaited_once()
 
 
 @pytest.mark.parametrize(
@@ -278,12 +285,12 @@ async def test_disappeared_serial_connection_recovers(
 )
 async def test_connection_errors_recover(
     hass: HomeAssistant,
-    mocked_user_flow: tuple[dict, AsyncMock, AsyncMock, AsyncMock],
+    mocked_user_flow: tuple[dict, AsyncMock, MagicMock, AsyncMock, AsyncMock],
     exception: BaseException,
     error: str,
 ) -> None:
     """Test every connection error and successful recovery."""
-    result, _mock_scan, mock_start, mock_close = mocked_user_flow
+    result, _mock_scan, _connection_class, mock_start, mock_close = mocked_user_flow
     mock_start.side_effect = [exception, None]
 
     result = await hass.config_entries.flow.async_configure(
@@ -335,7 +342,11 @@ async def _choose_slot(hass: HomeAssistant, result: dict, slot: int) -> dict:
 async def test_options_flow_menu_and_slot_success(hass: HomeAssistant) -> None:
     """Test selecting and configuring a fixed OSD menu slot."""
     entry = _add_entry(hass)
-    result = await _start_options_flow(hass, entry)
+    with patch(
+        "custom_components.loewe_osd.config_flow.async_invalidate_translations"
+    ) as invalidate_translations:
+        result = await _start_options_flow(hass, entry)
+    invalidate_translations.assert_called_once_with(hass, [DOMAIN])
     assert result["type"] is FlowResultType.MENU
     assert result["step_id"] == "init"
     assert result["menu_options"] == ["menu_slot_0", "menu_slot_1"]

@@ -25,6 +25,7 @@ from homeassistant.helpers.selector import (
     TextSelector,
     TextSelectorConfig,
 )
+from homeassistant.helpers.translation import async_invalidate_translations
 
 from .const import (
     CONF_BAUDRATE,
@@ -164,20 +165,20 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Configure a connection from Home Assistant's serial inventory."""
         errors: dict[str, str] = {}
-        previous_devices = getattr(self, "_available_devices", {})
-        try:
-            available_devices = _serial_options(
-                list(await async_scan_serial_ports(self.hass))
-            )
-        except OSError as err:
-            available_devices = {}
-            errors["base"] = "serial_connections_unavailable"
-            _LOGGER.warning("Could not list available serial connections: %s", err)
+        available_devices = getattr(self, "_available_devices", None)
+        if user_input is None or available_devices is None:
+            try:
+                available_devices = _serial_options(
+                    list(await async_scan_serial_ports(self.hass))
+                )
+            except OSError as err:
+                available_devices = {}
+                errors["base"] = "serial_connections_unavailable"
+                _LOGGER.warning("Could not list available serial connections: %s", err)
+            else:
+                self._available_devices = available_devices
 
-        if available_devices:
-            self._available_devices = available_devices
-        schema_devices = available_devices or previous_devices
-        schema = _serial_schema(schema_devices)
+        schema = _serial_schema(available_devices)
         if user_input is None:
             if not errors and not available_devices:
                 errors["base"] = "serial_connections_not_found"
@@ -218,7 +219,11 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 }
             data = normalized_input
             transport = transport_from_config(data)
-            connection = LoeweConnection(transport.open, lambda _notification: None)
+            connection = LoeweConnection(
+                transport.open,
+                lambda _notification: None,
+                subscribe_notifications=False,
+            )
             try:
                 await connection.start()
             except (OSError, TimeoutError, ProtocolError) as err:
@@ -365,6 +370,9 @@ class LoeweOptionsFlow(OptionsFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Choose which television menu slot to configure."""
+        # Updates can leave Home Assistant's in-memory custom-integration catalog
+        # older than this flow. Refresh it before the frontend resolves menu labels.
+        async_invalidate_translations(self.hass, [DOMAIN])
         return self.async_show_menu(
             step_id="init", menu_options=["menu_slot_0", "menu_slot_1"]
         )

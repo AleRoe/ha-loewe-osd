@@ -328,6 +328,7 @@ class LoeweConnection:
         reconnect_min: float = 1.0,
         reconnect_max: float = 30.0,
         ir_notifications: bool = False,
+        subscribe_notifications: bool = True,
     ) -> None:
         self._open_stream = open_stream
         self._on_notification = on_notification
@@ -336,6 +337,7 @@ class LoeweConnection:
         self._reconnect_min = reconnect_min
         self._reconnect_max = reconnect_max
         self._ir_notifications = ir_notifications
+        self._subscribe_notifications = subscribe_notifications
         self._command_lock = asyncio.Lock()
         self._runner: asyncio.Task[None] | None = None
         self._reader_task: asyncio.Task[None] | None = None
@@ -361,10 +363,11 @@ class LoeweConnection:
             self._first_attempt = asyncio.get_running_loop().create_future()
             self._runner = asyncio.create_task(self._run(), name="loewe-osd-session")
         # Bootstrap first synchronizes with the command prompt, then sends the
-        # immediate ``status`` command and the wake-up ``notify`` command. The
-        # latter may wait for the television's main controller to boot, so each
-        # phase needs its own timeout allowance.
-        startup_timeout = 2 * self._timeout + max(self._timeout, WAKEUP_TIMEOUT)
+        # immediate ``status`` command. Runtime sessions also send the wake-up
+        # ``notify`` command, which needs its own longer timeout allowance.
+        startup_timeout = 2 * self._timeout
+        if self._subscribe_notifications:
+            startup_timeout += max(self._timeout, WAKEUP_TIMEOUT)
         async with asyncio.timeout(startup_timeout):
             if self._first_attempt is not None:
                 await asyncio.shield(self._first_attempt)
@@ -410,13 +413,14 @@ class LoeweConnection:
                         raise ProtocolError(
                             "The endpoint did not return a Loewe status"
                         )
-                    notification_ids = (
-                        "status ir" if self._ir_notifications else "status"
-                    )
-                    await self._exchange(
-                        encode(f"notify 1 {notification_ids}"),
-                        timeout=max(self._timeout, WAKEUP_TIMEOUT),
-                    )
+                    if self._subscribe_notifications:
+                        notification_ids = (
+                            "status ir" if self._ir_notifications else "status"
+                        )
+                        await self._exchange(
+                            encode(f"notify 1 {notification_ids}"),
+                            timeout=max(self._timeout, WAKEUP_TIMEOUT),
+                        )
                 self._connected.set()
                 self._on_connection(True)
                 if self._first_attempt is not None and not self._first_attempt.done():

@@ -115,7 +115,7 @@ class MetadataTest(unittest.TestCase):
         """Offer and accept only serial connections currently known to HA."""
         config_flow_text = (COMPONENT / "config_flow.py").read_text(encoding="utf-8")
         self.assertNotIn("SerialPortSelector", config_flow_text)
-        self.assertIn("schema = _serial_schema(schema_devices)", config_flow_text)
+        self.assertIn("schema = _serial_schema(available_devices)", config_flow_text)
         self.assertIn("await async_scan_serial_ports(self.hass)", config_flow_text)
         self.assertIn(
             "return await self.async_step_serial(user_input)", config_flow_text
@@ -151,9 +151,15 @@ class MetadataTest(unittest.TestCase):
         config_flow_text = (COMPONENT / "config_flow.py").read_text(encoding="utf-8")
         runtime_text = (COMPONENT / "runtime.py").read_text(encoding="utf-8")
         init_text = (COMPONENT / "__init__.py").read_text(encoding="utf-8")
+        translations = json.loads(
+            (COMPONENT / "translations" / "en.json").read_text(encoding="utf-8")
+        )
         self.assertIn("EntitySelectorConfig(multiple=True)", config_flow_text)
         self.assertIn("class LoeweOptionsFlow(OptionsFlow)", config_flow_text)
         self.assertIn("async_get_options_flow", config_flow_text)
+        self.assertIn(
+            "async_invalidate_translations(self.hass, [DOMAIN])", config_flow_text
+        )
         self.assertIn("self.async_show_menu(", config_flow_text)
         self.assertIn("len(entity_ids) > 10", config_flow_text)
         self.assertIn("apply_options", init_text)
@@ -168,6 +174,10 @@ class MetadataTest(unittest.TestCase):
         self.assertIn("async_translate_state(", runtime_text)
         self.assertIn("state.domain", runtime_text)
         self.assertIn("entity_entry.translation_key", runtime_text)
+        self.assertEqual(
+            set(translations["options"]["step"]["init"]["menu_options"]),
+            {"menu_slot_0", "menu_slot_1"},
+        )
 
     def test_native_notify_entity_is_available_without_a_menu(self):
         """Expose simple OSD messages through Home Assistant's notify platform."""

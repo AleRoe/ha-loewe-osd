@@ -194,6 +194,21 @@ class ProtocolTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.connection.connected)
         self.assertEqual(self.commands[:3], ["", "status", "notify 1 status"])
 
+    async def test_validation_connection_skips_notification_subscription(self):
+        address = self.server.sockets[0].getsockname()
+        connection = LoeweConnection(
+            partial(asyncio.open_connection, *address),
+            self.events.put_nowait,
+            timeout=1,
+            subscribe_notifications=False,
+        )
+        self.addAsyncCleanup(connection.close)
+
+        await connection.start()
+
+        self.assertTrue(connection.connected)
+        self.assertEqual(self.commands, ["", "status"])
+
     async def test_validate_entire_batch_before_writing(self):
         with self.assertRaises(ValueError):
             await self.connection.execute(*list_menu("Home", [("é" * 130, "", "")]))
