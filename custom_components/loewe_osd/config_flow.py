@@ -8,7 +8,7 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant import config_entries
-from homeassistant.components.usb import async_scan_serial_ports
+from homeassistant.components.usb import SerialDevice, async_scan_serial_ports
 from homeassistant.config_entries import ConfigEntry, ConfigFlowResult, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers import config_validation as cv
@@ -70,15 +70,59 @@ SERIAL_SETTINGS = {
 }
 
 
-def _serial_schema(available_devices: set[str]) -> vol.Schema:
+def _serial_label(port: SerialDevice) -> str:
+    """Return a friendly label without exposing the internal connection path."""
+    internal_names = {
+        port.device.casefold(),
+        port.device.rsplit("/", maxsplit=1)[-1].casefold(),
+    }
+    descriptive_names = (
+        port.interface_description,
+        port.description,
+        port.manufacturer,
+    )
+    label = next(
+        (
+            name.strip()
+            for name in descriptive_names
+            if name
+            and name.strip().casefold() not in internal_names
+            and name.strip().casefold() not in {"n/a", "unknown"}
+        ),
+        None,
+    )
+    if label is None:
+        label = (
+            "Network serial connection" if "://" in port.device else "Local serial port"
+        )
+    if port.serial_number and port.serial_number.casefold() not in label.casefold():
+        label = f"{label} ({port.serial_number})"
+    return label
+
+
+def _serial_options(ports: list[SerialDevice]) -> dict[str, str]:
+    """Map internal connection paths to unique, friendly dropdown labels."""
+    labels: dict[str, str] = {}
+    label_counts: dict[str, int] = {}
+    for port in sorted(ports, key=lambda item: item.device):
+        base_label = _serial_label(port)
+        label_counts[base_label] = label_counts.get(base_label, 0) + 1
+        occurrence = label_counts[base_label]
+        labels[port.device] = (
+            base_label if occurrence == 1 else f"{base_label} ({occurrence})"
+        )
+    return labels
+
+
+def _serial_schema(available_devices: dict[str, str]) -> vol.Schema:
     """Build a dropdown containing only currently available serial devices."""
     return vol.Schema(
         {
             vol.Required(CONF_DEVICE): SelectSelector(
                 SelectSelectorConfig(
                     options=[
-                        {"value": device, "label": device}
-                        for device in sorted(available_devices)
+                        {"value": device, "label": label}
+                        for device, label in available_devices.items()
                     ],
                     mode=SelectSelectorMode.DROPDOWN,
                 )
@@ -110,13 +154,13 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> ConfigFlowResult:
         """Configure a connection from Home Assistant's serial inventory."""
         errors: dict[str, str] = {}
-        previous_devices = getattr(self, "_available_devices", set())
+        previous_devices = getattr(self, "_available_devices", {})
         try:
-            available_devices = {
-                port.device for port in await async_scan_serial_ports(self.hass)
-            }
+            available_devices = _serial_options(
+                list(await async_scan_serial_ports(self.hass))
+            )
         except OSError as err:
-            available_devices = set()
+            available_devices = {}
             errors["base"] = "serial_connections_unavailable"
             _LOGGER.warning("Could not list available serial connections: %s", err)
 

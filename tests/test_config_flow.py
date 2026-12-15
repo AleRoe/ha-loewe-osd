@@ -32,6 +32,13 @@ from custom_components.loewe_osd.const import (
 from custom_components.loewe_osd.protocol import ProtocolError
 
 DEVICE = "/dev/serial/by-id/usb-Loewe"
+SERIAL_PORT = SimpleNamespace(
+    device=DEVICE,
+    interface_description="Loewe Control Interface",
+    description="USB serial adapter",
+    manufacturer="Loewe",
+    serial_number="TV123",
+)
 SERIAL_INPUT = {
     CONF_DEVICE: DEVICE,
     CONF_BAUDRATE: 9600,
@@ -91,7 +98,7 @@ async def mocked_user_flow(
         patch(
             "custom_components.loewe_osd.config_flow.async_scan_serial_ports",
             new_callable=AsyncMock,
-            return_value=[SimpleNamespace(device=DEVICE)],
+            return_value=[SERIAL_PORT],
         ) as mock_scan,
         patch(
             "custom_components.loewe_osd.config_flow.LoeweConnection"
@@ -134,8 +141,58 @@ async def test_serial_form_only_lists_available_connections(
     device_selector = result["data_schema"].schema[device_field]
 
     assert isinstance(device_selector, SelectSelector)
-    assert device_selector.config["options"] == [{"value": DEVICE, "label": DEVICE}]
+    assert device_selector.config["options"] == [
+        {"value": DEVICE, "label": "Loewe Control Interface (TV123)"}
+    ]
     assert device_selector.config["custom_value"] is False
+
+
+async def test_serial_form_uses_friendly_fallback_labels(
+    hass: HomeAssistant,
+) -> None:
+    """Hide internal local and network paths when metadata has no useful name."""
+    ports = [
+        SimpleNamespace(
+            device="/dev/ttyAMA10",
+            interface_description=None,
+            description="ttyAMA10",
+            manufacturer=None,
+            serial_number=None,
+        ),
+        SimpleNamespace(
+            device="/dev/ttyAMA11",
+            interface_description=None,
+            description="ttyAMA11",
+            manufacturer=None,
+            serial_number=None,
+        ),
+        SimpleNamespace(
+            device="socket://192.0.2.1:6638",
+            interface_description=None,
+            description=None,
+            manufacturer=None,
+            serial_number=None,
+        ),
+    ]
+    with patch(
+        "custom_components.loewe_osd.config_flow.async_scan_serial_ports",
+        new_callable=AsyncMock,
+        return_value=ports,
+    ):
+        result = await _start_user_flow(hass)
+
+    device_field = next(
+        field for field in result["data_schema"].schema if field.schema == CONF_DEVICE
+    )
+    device_selector = result["data_schema"].schema[device_field]
+    assert device_selector.config["options"] == [
+        {"value": "/dev/ttyAMA10", "label": "Local serial port"},
+        {"value": "/dev/ttyAMA11", "label": "Local serial port (2)"},
+        {
+            "value": "socket://192.0.2.1:6638",
+            "label": "Network serial connection",
+        },
+    ]
 
 
 async def test_no_serial_connections_available(hass: HomeAssistant) -> None:
@@ -175,7 +232,7 @@ async def test_serial_inventory_error_recovers(
     result, mock_serial_inventory, _mock_start, _mock_close = mocked_user_flow
     mock_serial_inventory.side_effect = [
         OSError("inventory unavailable"),
-        [SimpleNamespace(device=DEVICE)],
+        [SERIAL_PORT],
     ]
 
     result = await hass.config_entries.flow.async_configure(
@@ -198,7 +255,7 @@ async def test_disappeared_serial_connection_recovers(
     result, mock_serial_inventory, _mock_start, _mock_close = mocked_user_flow
     mock_serial_inventory.side_effect = [
         [],
-        [SimpleNamespace(device=DEVICE)],
+        [SERIAL_PORT],
     ]
 
     result = await hass.config_entries.flow.async_configure(

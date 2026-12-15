@@ -87,7 +87,7 @@ Setup asks for these values:
 
 | Field | Description |
 | --- | --- |
-| Serial connection | A currently available connection from Home Assistant's serial inventory. |
+| Serial connection | A currently available connection from Home Assistant's serial inventory, shown by its descriptive hardware name instead of its internal path. |
 | Baud rate | The baud rate configured for the television's Control Interface. |
 | Parity | No parity (`N`), even parity (`E`), or odd parity (`O`), as configured for the television's Control Interface. |
 | Stop bits | The number of stop bits configured for the television's Control Interface. |
