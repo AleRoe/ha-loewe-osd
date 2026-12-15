@@ -33,7 +33,7 @@ class MetadataTest(unittest.TestCase):
         self.assertEqual(manifest["codeowners"], ["@AleRoe"])
         self.assertEqual(manifest["iot_class"], "local_push")
         self.assertIn("usb", manifest["dependencies"])
-        self.assertEqual(manifest["requirements"], ["serialx==1.15.1"])
+        self.assertEqual(manifest["requirements"], ["serialx>=1.15.1"])
         self.assertEqual(hacs["homeassistant"], "2026.12.1")
 
     def test_local_brand_assets(self):

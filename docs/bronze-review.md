@@ -20,7 +20,7 @@ Home Assistant flow tests cover all lines and recovery paths in `config_flow.py`
 | `common-modules` | Done | Shared entity behavior is in `entity.py`; the push design does not use a coordinator. |
 | `config-flow` | Done | `manifest.json` enables the UI flow; fields are translated, described, and use selectors. |
 | `config-flow-test-coverage` | Done | Official Home Assistant fixtures drive user and options flows through success, every mapped failure, recovery, and duplicate rejection; CI enforces 100% line coverage. |
-| `dependency-transparency` | Done | `serialx==1.15.1` is pinned, Apache-2.0 licensed, published on PyPI with provenance, and developed publicly. |
+| `dependency-transparency` | Done | `serialx>=1.15.1` follows Home Assistant's shared dependency version; it is Apache-2.0 licensed, published on PyPI with provenance, and developed publicly. |
 | `docs-actions` | Done | README documents every action and field. |
 | `docs-conditions` | Exempt | The integration provides no custom automation conditions. |
 | `docs-high-level-description` | Done | README identifies the Loewe Control Interface and supported SL420 target. |
