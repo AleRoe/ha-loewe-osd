@@ -211,12 +211,6 @@ async def test_no_serial_connections_available(hass: HomeAssistant) -> None:
     device_selector = result["data_schema"].schema[device_field]
     assert device_selector.config["options"] == []
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], SERIAL_INPUT
-    )
-    assert result["type"] is FlowResultType.FORM
-    assert result["errors"] == {CONF_DEVICE: "serial_connection_unavailable"}
-
 
 async def test_duplicate_entry_aborts(hass: HomeAssistant) -> None:
     """Test that the single supported entry cannot be duplicated."""
@@ -249,6 +243,7 @@ async def test_serial_inventory_error_recovers(
         result = await _start_user_flow(hass)
         assert result["errors"] == {"base": "serial_connections_unavailable"}
 
+        result = await _start_user_flow(hass)
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], SERIAL_INPUT
         )

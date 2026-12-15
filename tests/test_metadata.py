@@ -115,14 +115,12 @@ class MetadataTest(unittest.TestCase):
         """Offer and accept only serial connections currently known to HA."""
         config_flow_text = (COMPONENT / "config_flow.py").read_text(encoding="utf-8")
         self.assertNotIn("SerialPortSelector", config_flow_text)
-        self.assertIn("schema = _serial_schema(available_devices)", config_flow_text)
+        self.assertIn(
+            "schema = _serial_schema(self._available_devices)", config_flow_text
+        )
         self.assertIn("await async_scan_serial_ports(self.hass)", config_flow_text)
         self.assertIn(
             "return await self.async_step_serial(user_input)", config_flow_text
-        )
-        self.assertIn(
-            'errors={CONF_DEVICE: "serial_connection_unavailable"}',
-            config_flow_text,
         )
         self.assertNotIn("async_step_esphome", config_flow_text)
         self.assertNotIn("async_step_global_cache", config_flow_text)

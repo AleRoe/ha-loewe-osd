@@ -164,42 +164,30 @@ class LoeweConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Configure a connection from Home Assistant's serial inventory."""
-        errors: dict[str, str] = {}
-        available_devices = getattr(self, "_available_devices", None)
-        if user_input is None or available_devices is None:
+        if user_input is None:
             try:
                 available_devices = _serial_options(
                     list(await async_scan_serial_ports(self.hass))
                 )
             except OSError as err:
-                available_devices = {}
-                errors["base"] = "serial_connections_unavailable"
                 _LOGGER.warning("Could not list available serial connections: %s", err)
-            else:
-                self._available_devices = available_devices
-
-        schema = _serial_schema(available_devices)
-        if user_input is None:
-            if not errors and not available_devices:
-                errors["base"] = "serial_connections_not_found"
+                return self.async_show_form(
+                    step_id=TRANSPORT_SERIAL,
+                    data_schema=_serial_schema({}),
+                    errors={"base": "serial_connections_unavailable"},
+                )
+            self._available_devices = available_devices
             return self.async_show_form(
                 step_id=TRANSPORT_SERIAL,
-                data_schema=schema,
-                errors=errors,
+                data_schema=_serial_schema(available_devices),
+                errors=(
+                    {}
+                    if available_devices
+                    else {"base": "serial_connections_not_found"}
+                ),
             )
 
-        if errors:
-            return self.async_show_form(
-                step_id=TRANSPORT_SERIAL,
-                data_schema=schema,
-                errors=errors,
-            )
-        if user_input[CONF_DEVICE] not in available_devices:
-            return self.async_show_form(
-                step_id=TRANSPORT_SERIAL,
-                data_schema=schema,
-                errors={CONF_DEVICE: "serial_connection_unavailable"},
-            )
+        schema = _serial_schema(self._available_devices)
         return await self._async_validate_step(user_input, schema, "Loewe TV")
 
     async def _async_validate_step(
